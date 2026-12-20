@@ -24,13 +24,14 @@
 </script>
 
 <script lang="ts">
-  import { fade } from "svelte/transition";
-  import { quintOut } from "svelte/easing";
   import { GameStatus, type GameComponentProps } from "$shared/games";
+  import { debug } from "$shared/debug";
 
   let { session, newGame }: GameComponentProps<Twenty48State> = $props();
 
-  let cells = $derived(session.state?.cells ?? []);
+  // Sorted by id so the DOM order is stable between updates: ids only grow, so tiles are only ever
+  // appended or removed. (If Svelte had to move a tile's element, its slide transition would be lost.)
+  let cells = $derived([...(session.state?.cells ?? [])].sort((a, b) => a.id - b.id));
   let score = $derived(session.state?.score ?? 0);
   let status = $derived(session.state?.status ?? 0);
 
@@ -38,7 +39,8 @@
   const cellWidth = 75;
   const cellMargin = 5;
   const gridWidth = 4;
-  const animationLockoutDurationMs = 300;
+  // Tiles slide for 0.1s, then merged and newly placed tiles pop in (0.15s). Keep in step with the CSS below.
+  const animationLockoutDurationMs = 250;
 
   let animLocked = $state(false);
 
@@ -46,7 +48,9 @@
   let touchStartX = 0;
   let touchStartY = 0;
 
-  const gridSizePx = gridWidth * cellWidth + (gridWidth + 1) * cellMargin;
+  const gridBorder = 3; // the coloured "ready" border; matches .grid in the CSS
+  // Tiles are absolutely positioned inside the border, so the grid is the tiles and gaps plus the border.
+  const gridSizePx = gridWidth * cellWidth + (gridWidth + 1) * cellMargin + 2 * gridBorder;
 
   function toPixels(input: number): number {
     return input * (cellWidth + cellMargin) + cellMargin;
@@ -108,17 +112,10 @@
     }
   });
 
-  // Pop-in transition for new cells
-  function popIn(node: HTMLElement, { delay = 0 }: { delay?: number }) {
-    return {
-      delay,
-      duration: 300,
-      easing: quintOut,
-      css: (t: number) => `
-        transform: scale(${t});
-        opacity: ${t};
-      `,
-    };
+  /** Merged-away tiles sit under the merged result; new tiles sit on top. */
+  function layer(cell: Cell): number {
+    if (cell.destroy) return 1;
+    return cell.new ? 3 : 2;
   }
 </script>
 
@@ -134,11 +131,8 @@
       <div class="score">Score: {score}</div>
 
       <div
-        class="grid"
         style="width: {gridSizePx}px; height: {gridSizePx}px;"
-        class:locked={animLocked}
-        class:unlocked={!animLocked}
-        class:game-over={status === GameStatus.Complete}
+        class={["grid", { "game-over": status === GameStatus.Complete }, debug && (animLocked ? "locked" : "unlocked")]}
       >
         <!-- Base grid cells (always visible) -->
         {#each Array(gridWidth * gridWidth) as _, i}
@@ -153,21 +147,27 @@
           ></div>
         {/each}
 
-        <!-- Active game cells (reactive) -->
-        {#each cells.filter((c) => !c.destroy) as cell (cell.id)}
+        <!--
+          Tiles. Each keeps its element between updates (keyed by id), so a change of position
+          slides it (CSS transition on left/top). Tiles that merged are still sent for one update
+          with destroy = true and the merge square as their position: they slide in underneath
+          and the merged tile pops up on top of them once they arrive.
+        -->
+        {#each cells as cell (cell.id)}
           <div
-            class="cell cell-{cell.value}"
-            class:new-cell={cell.new && !cell.merged}
-            class:merged-cell={cell.merged}
+            class={[
+              "cell",
+              "tile",
+              `cell-${cell.value}`,
+              { placed: cell.new && !cell.merged, merged: cell.merged, destroyed: cell.destroy },
+            ]}
             style="
               left: {toPixels(cell.point.x)}px;
               top: {toPixels(cell.point.y)}px;
               width: {cellWidth}px;
               height: {cellWidth}px;
-              z-index: {cell.id};
+              z-index: {layer(cell)};
             "
-            in:popIn={{ delay: 100 }}
-            out:fade={{ duration: 50 }}
           >
             {cell.value}
           </div>
@@ -210,14 +210,13 @@
     position: relative;
     box-sizing: border-box;
     margin: 1rem 0;
-    padding: 5px;
     background-color: #bbada0;
     border: 3px solid transparent;
     border-radius: 6px;
     transition: border-color 0.3s ease;
   }
 
-  /* Amber while tile animations run (input ignored), green when ready. */
+  /* Debug mode only (?debug=1): amber while tile animations run (input ignored), green when ready. */
   .grid.locked {
     border-color: #ffb300;
   }
@@ -240,7 +239,6 @@
     font-weight: bold;
     font-size: 2rem;
     border-radius: 3px;
-    transition: all 0.15s ease-in-out;
   }
 
   .cell-base {
@@ -248,35 +246,41 @@
     z-index: 0;
   }
 
-  /* New cell animation */
-  .new-cell {
-    animation: pop-in 0.3s ease-out;
+  /* Sliding: only position is animated, so colours and size change instantly. */
+  .tile {
+    transition:
+      left 0.1s ease-in-out,
+      top 0.1s ease-in-out;
   }
 
-  @keyframes pop-in {
+  /* A newly placed tile appears after the others have finished sliding. */
+  .tile.placed {
+    animation: appear 0.15s ease-out 0.1s backwards;
+  }
+
+  @keyframes appear {
+    from {
+      transform: scale(0);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+
+  /* The merged tile pops up over the two tiles that slid together. */
+  .tile.merged {
+    animation: merge-pop 0.15s ease-in-out 0.1s backwards;
+  }
+
+  @keyframes merge-pop {
     0% {
       transform: scale(0);
     }
-    50% {
-      transform: scale(1.1);
+    70% {
+      transform: scale(1.2);
     }
     100% {
       transform: scale(1);
-    }
-  }
-
-  /* Merged cell pulse */
-  .merged-cell {
-    animation: pulse 0.2s ease-in-out;
-  }
-
-  @keyframes pulse {
-    0%,
-    100% {
-      transform: scale(1);
-    }
-    50% {
-      transform: scale(1.05);
     }
   }
 
