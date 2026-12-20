@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Engine\BoardCutter.Engine.csproj" />
+    <ProjectReference Include="..\BoardCutter.Games.Testing\BoardCutter.Games.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

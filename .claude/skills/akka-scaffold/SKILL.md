@@ -20,7 +20,7 @@ How it gets picked up, so you don't wire anything by hand:
 - The client finds `BoardCutter.Games.*/client/index.ts` through `import.meta.glob`. `/play/{tag}` opens it, and the lobby lists the game from `GET /api/games`.
 - `build.proj` (Traversal) finds the test project, and CI runs it.
 
-The 2048 module (`BoardCutter.Games.Twenty48`) is the reference for single-player games. `CounterModule` in `BoardCutter.Games.Abstractions.Tests` is the smallest multiplayer example. Read `GameActorBase.cs` and `GameProtocol.cs` in `BoardCutter.Games.Abstractions` before you generate anything. If they disagree with the templates, follow them.
+The 2048 module (`BoardCutter.Games.Twenty48`) is the reference for single-player games. `CounterModule` in `BoardCutter.Engine.Tests` is the smallest multiplayer example. Read `GameActorBase.cs` and `GameProtocol.cs` in `BoardCutter.Games.Abstractions` before you generate anything. If they disagree with the templates, follow them.
 
 Code templates are in [templates.md](templates.md). Replace these placeholders:
 - `{{Game}}`: PascalCase, e.g. `TicTacToe`;

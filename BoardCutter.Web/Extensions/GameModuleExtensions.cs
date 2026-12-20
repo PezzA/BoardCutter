@@ -1,3 +1,4 @@
+using BoardCutter.Engine;
 using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Web.Extensions;

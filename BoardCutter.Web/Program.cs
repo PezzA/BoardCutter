@@ -3,9 +3,7 @@ using Akka.Hosting;
 
 using Auth0.AspNetCore.Authentication;
 
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Actors.HubWriter;
-using BoardCutter.Core.Players;
+using BoardCutter.Engine;
 using BoardCutter.Games.Abstractions;
 using BoardCutter.Web.Extensions;
 using BoardCutter.Web.Hubs;
@@ -109,3 +107,6 @@ app.MapAccountEndpoints();
 app.MapFallbackToFile("index.html");
 
 app.Run();
+
+// Lets BoardCutter.Web.Tests start the app with WebApplicationFactory<Program>.
+public partial class Program;

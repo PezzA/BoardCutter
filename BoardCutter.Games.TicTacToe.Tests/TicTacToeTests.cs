@@ -1,13 +1,10 @@
 using Akka.Actor;
 using Akka.TestKit;
 
-using BoardCutter.Core;
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
 using BoardCutter.Games.Abstractions;
 using BoardCutter.Games.Testing;
 
-using static BoardCutter.Core.Tests.TestDataSetup;
+using static BoardCutter.Games.Testing.TestDataSetup;
 
 namespace BoardCutter.Games.TicTacToe.Tests;
 
@@ -152,6 +149,7 @@ public class TicTacToeActorTests : GameActorTestKit<TicTacToeModule>
         do state = NextState(writer); while (state.Status != GameStatus.Complete);
 
         Assert.Equal(0, state.Winner);
+        Assert.NotNull(state.WinningLine);
         Assert.Equal([0, 1, 2], state.WinningLine);
         parent.FishForMessage(m => m is GameManagerNotifications.GameEnded, Timeout);
     }

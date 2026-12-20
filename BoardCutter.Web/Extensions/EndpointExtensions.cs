@@ -2,11 +2,12 @@ using System.Security.Claims;
 
 using Auth0.AspNetCore.Authentication;
 
+using BoardCutter.Engine;
 using BoardCutter.Games.Abstractions;
 using BoardCutter.Web.Authentication;
 
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication;
 
 namespace BoardCutter.Web.Extensions;
 

@@ -1,8 +1,5 @@
 using Akka.Actor;
 
-using BoardCutter.Core;
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
 
 namespace BoardCutter.Games.Abstractions;
 

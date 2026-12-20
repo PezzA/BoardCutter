@@ -1,4 +1,3 @@
-using BoardCutter.Core;
 
 namespace BoardCutter.Games.Twenty48.Tests;
 

@@ -3,8 +3,7 @@ using System.Text.Json;
 using Akka.Actor;
 using Akka.Hosting;
 
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
+using BoardCutter.Engine;
 using BoardCutter.Games.Abstractions;
 
 using Microsoft.AspNetCore.Authorization;
@@ -103,6 +102,6 @@ public class GameHub(
         var userName = Context.User?.Identity?.Name;
         if (string.IsNullOrEmpty(userName)) throw new HubException("Not signed in");
 
-        return await playerService.AddOrUpdatePlayer(userName, Context.ConnectionId, true);
+        return await playerService.AddOrUpdatePlayer(userName, Context.ConnectionId);
     }
 }

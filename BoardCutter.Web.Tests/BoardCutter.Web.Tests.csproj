@@ -1,0 +1,13 @@
+<!-- In-process tests of the real web app (WebApplicationFactory): endpoints, auth, discovery and the game hub. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Web\BoardCutter.Web.csproj" />
+  </ItemGroup>
+
+</Project>

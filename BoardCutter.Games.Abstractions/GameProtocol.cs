@@ -1,4 +1,3 @@
-using BoardCutter.Core.Players;
 
 namespace BoardCutter.Games.Abstractions;
 

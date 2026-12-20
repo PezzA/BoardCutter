@@ -1,7 +1,5 @@
 using Akka.Actor;
 
-using BoardCutter.Core;
-using BoardCutter.Core.Players;
 using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Games.TicTacToe;

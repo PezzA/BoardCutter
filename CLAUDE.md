@@ -39,11 +39,15 @@ test-prod.bat
 dotnet run --project BoardCutter.LoadTest -- http://localhost:5152 10 50
 ```
 
-Tests use xUnit and Akka.TestKit. Shared helpers:
-- `TestDataSetup.GetTestPlayer` is in `BoardCutter.Core.Tests`.
-- `GameModuleContractTests<T>` and `GameActorTestKit<T>` are in `BoardCutter.Games.Testing`.
+Tests use xUnit and Akka.TestKit:
+- Shared helpers are in `BoardCutter.Games.Testing`: `GameModuleContractTests<T>`, `GameActorTestKit<T>` and `TestDataSetup.GetTestPlayer`.
+- `BoardCutter.Engine.Tests` covers the framework: GameManager, GameActorBase and discovery.
+- `BoardCutter.Web.Tests` runs the real app in memory (`WebApplicationFactory<Program>`) for endpoints, auth and `/gamehub`.
+- For deterministic 2048 tests, use `PredictableTilePlacer` (in the 2048 tests), supplied through the test `Services`.
 
-For deterministic 2048 tests, use `PredictableTilePlacer`, supplied through the test `Services`.
+Build settings are shared:
+- `Directory.Build.props` holds the target framework, nullable, implicit usings and the test packages for `*.Tests` projects.
+- `Directory.Packages.props` holds every NuGet version, using central package management, so `PackageReference`s have no `Version`.
 
 CI (`azure-pipelines-1.yml`) runs `npm ci && npm run build`, then `dotnet test build.proj`, then publishes `BoardCutter.Web` to an Azure Web App.
 
@@ -57,13 +61,16 @@ GameSession (Svelte) ──SignalR /gamehub──▶ GameHub ──Ask/Tell─�
 GameSession (Svelte) ◀──group "game:{id}"── HubClientWriter<GameHub> ◀──Tell──────────┘
 ```
 
-- **Projects:**
-  - `BoardCutter.Core`: Player, GameStatus.
-  - `BoardCutter.Core.Actors`: GameManager, HubClientWriter, messages.
-  - `BoardCutter.Games.Abstractions`: the module contract, `GameActorBase`, discovery.
-  - `BoardCutter.Games.Testing`: contract tests for modules.
-  - `BoardCutter.Games.*`: the games.
-  - `BoardCutter.Web`: hubs, API and hosting.
+- **Projects** (dependencies point down this list only):
+  - `BoardCutter.Web`: ASP.NET hosting, hubs, `HubClientWriter` (the only SignalR-aware actor), auth and the API.
+  - `BoardCutter.Engine`: server internals, Akka only. Contains `GameManager`, module discovery and `GameModuleRegistry`, and `IPlayerService`.
+  - `BoardCutter.Games.*`: the games. They reference only Abstractions.
+  - `BoardCutter.Games.Abstractions`: the game SDK, Akka only (no ASP.NET). Contains `IGameModule`, `GameActorBase`, `Player`, `GameStatus`, and the manager and writer messages.
+  - Support projects:
+    - `BoardCutter.Games.Testing`: contract tests and test helpers;
+    - `BoardCutter.ServiceDefaults`: Aspire telemetry and health;
+    - `BoardCutter.AppHost`: Aspire orchestration;
+    - `BoardCutter.LoadTest`: the SignalR load test.
 - **Module contract** (`IGameModule`):
   - `Info` (`GameInfo`: tag, display name, min/max players, description);
   - `CreateActor(GameModuleContext)` → `Props`;
