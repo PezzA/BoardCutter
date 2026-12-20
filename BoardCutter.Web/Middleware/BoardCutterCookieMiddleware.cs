@@ -1,9 +1,11 @@
-﻿using System;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Http;
+﻿using CookieHeaderValue = Microsoft.Net.Http.Headers.CookieHeaderValue;
 
 namespace BoardCutter.Web.Middleware
 {
+    /// <summary>
+    /// Gives every visitor a "BoardCutter" cookie holding a GUID. BoardCutterAuthenticationHandler
+    /// turns it into an anonymous identity, so anyone can play without registering.
+    /// </summary>
     public class BoardCutterCookieMiddleware
     {
         private readonly RequestDelegate _next;
@@ -16,26 +18,25 @@ namespace BoardCutter.Web.Middleware
 
         public async Task InvokeAsync(HttpContext context)
         {
-            // Check if the BoardCutter cookie exists
             if (!context.Request.Cookies.ContainsKey(CookieName))
             {
-                // Generate a new GUID for the cookie value
                 var cookieValue = Guid.NewGuid().ToString();
 
-                // Create cookie options
-                var cookieOptions = new CookieOptions
+                context.Response.Cookies.Append(CookieName, cookieValue, new CookieOptions
                 {
                     HttpOnly = true,
                     Secure = false, // Non-secure as requested
                     SameSite = SameSiteMode.Lax,
-                    Expires = DateTimeOffset.UtcNow.AddYears(1) // Set expiration to 1 year
-                };
+                    Expires = DateTimeOffset.UtcNow.AddYears(1)
+                });
 
-                // Add the cookie to the response
-                context.Response.Cookies.Append(CookieName, cookieValue, cookieOptions);
+                // Also add it to this request, so the request that creates the cookie is already
+                // authenticated. (The client's first call is an API or hub request, not a page load.)
+                var existing = context.Request.Headers.Cookie.ToString();
+                var added = new CookieHeaderValue(CookieName, cookieValue).ToString();
+                context.Request.Headers.Cookie = string.IsNullOrEmpty(existing) ? added : $"{existing}; {added}";
             }
 
-            // Continue to the next middleware in the pipeline
             await _next(context);
         }
     }

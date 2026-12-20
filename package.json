@@ -1,0 +1,13 @@
+{
+  "name": "boardcutter",
+  "private": true,
+  "description": "npm workspace root: hoists node_modules here so game client code in BoardCutter.Games.*/client can resolve svelte and @microsoft/signalr.",
+  "workspaces": [
+    "BoardCutter.Client"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w BoardCutter.Client",
+    "build": "npm run build -w BoardCutter.Client",
+    "check": "npm run check -w BoardCutter.Client"
+  }
+}

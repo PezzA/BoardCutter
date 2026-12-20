@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # ignore any ts compilation folders
 dist/
+
+# Client build output (BoardCutter.Client: npm run build)
+BoardCutter.Web/wwwroot/

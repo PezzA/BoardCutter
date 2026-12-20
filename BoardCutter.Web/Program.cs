@@ -12,22 +12,20 @@ using BoardCutter.Web.Hubs;
 using BoardCutter.Web.Middleware;
 
 using Microsoft.AspNetCore.SignalR;
-using Yarp.ReverseProxy;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddHealthChecks();
-builder.Services.AddSignalR();
-builder.Services.AddControllers();
-
 // Add service defaults & Aspire client integrations.
 builder.AddServiceDefaults();
+
+builder.Services.AddHealthChecks();
+builder.Services.AddSignalR();
+builder.Services.AddProblemDetails();
 
 builder.Services.AddAuth0WebAppAuthentication(options =>
 {
     options.Domain = builder.Configuration["Auth0:Domain"] ?? throw new InvalidOperationException("Auth0:Domain configuration is required");
     options.ClientId = builder.Configuration["Auth0:ClientId"] ?? throw new InvalidOperationException("Auth0:ClientId configuration is required");
-
 });
 
 // Add BoardCutter cookie-based authentication for anonymous users
@@ -78,101 +76,36 @@ builder.Services.AddAkka("MyActorSystem", configurationBuilder => configurationB
         registry.Register<GameManager>(gameManagerActor);
     }));
 
-
-// Add CORS policy to allow localhost:5174 and share cookies
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("Localhost5173Policy", policy =>
-    {
-        policy.WithOrigins("http://localhost:5173")
-              .AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowCredentials();
-    });
-});
-
-builder.Services.AddRazorPages();
-
-// Add YARP reverse proxy for Vite dev server (development only)
-if (builder.Environment.IsDevelopment())
-{
-    builder.Services.AddReverseProxy()
-        .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
-}
-
-builder.Services.Configure<CookiePolicyOptions>(options =>
-{
-    options.MinimumSameSitePolicy = SameSiteMode.Lax;
-    options.HttpOnly = Microsoft.AspNetCore.CookiePolicy.HttpOnlyPolicy.Always;
-    options.Secure = CookieSecurePolicy.None; // Do not set Secure on cookies
-});
-
-builder.Services.ConfigureApplicationCookie(options =>
-{
-    options.Cookie.Domain = "localhost";
-    options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.None; // Do not set Secure on cookies
-});
-
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    app.UseExceptionHandler();
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 
-// app.UseHttpsRedirection();
+// The client (BoardCutter.Client, built into wwwroot). In development it is served by Vite
+// instead, which proxies the hubs, /api and auth routes here.
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
-
-// Add BoardCutter cookie middleware
+// Issues the anonymous BoardCutter cookie; must run before authentication.
 app.UseMiddleware<BoardCutterCookieMiddleware>();
-
-// Add CORS for Vite dev server in development
-if (app.Environment.IsDevelopment())
-{
-    app.UseCors("Localhost5173Policy");
-}
 
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
-
-// Serve static files from the client dist folder (only if it exists)
-var clientDistPath = Path.Combine(app.Environment.ContentRootPath, "../BoardCutter.Client/dist");
-if (Directory.Exists(clientDistPath))
-{
-    app.UseStaticFiles(new StaticFileOptions
-    {
-        FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(clientDistPath),
-        RequestPath = ""
-    });
-}
 
 app.MapHealthChecks("/health");
 
 app.MapHub<GameHub>("/gamehub");
 app.MapHub<GameLobbyHub>("/gamelobbyhub");
 
-app.UseStaticFiles();
-app.MapControllers();
-app.MapRazorPages();
+app.MapApiEndpoints();
+app.MapAccountEndpoints();
 
-// Map YARP reverse proxy routes for Vite dev server (development only)
-if (app.Environment.IsDevelopment())
-{
-    app.MapReverseProxy();
-}
-
-// Fallback for client-side routing - serve index.html for any non-API routes (only if dist exists)
-if (Directory.Exists(clientDistPath))
-{
-    app.MapFallbackToFile("index.html", new StaticFileOptions
-    {
-        FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(clientDistPath)
-    });
-}
+// Client-side routes (/play/...) load the single-page app.
+app.MapFallbackToFile("index.html");
 
 app.Run();

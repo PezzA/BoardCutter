@@ -1,66 +1,48 @@
 ﻿using Akka.Actor;
 using Akka.Hosting;
+
 using BoardCutter.Core.Actors;
-using BoardCutter.Games.Abstractions;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BoardCutter.Web.Hubs
+namespace BoardCutter.Web.Hubs;
+
+/// <summary>
+/// The lobby: clients in the "GameLobby" group receive "GameListUpdated" whenever a game is
+/// created, changes or ends (pushed by GameManager). Game types come from GET /api/games;
+/// games are created and joined through GameHub.
+/// </summary>
+[Authorize]
+public class GameLobbyHub(IRequiredActor<GameManager> gameManager) : Hub
 {
-    [Authorize]
-    public class GameLobbyHub : Hub
+    private const string LobbyGroup = "GameLobby";
+    private readonly IActorRef _gameManager = gameManager.ActorRef;
+
+    /// <summary>Start receiving lobby updates; replies with the current list.</summary>
+    public async Task JoinLobby()
     {
-        private readonly IActorRef _gameManagerActor;
-        private readonly GameModuleRegistry _modules;
+        await Groups.AddToGroupAsync(Context.ConnectionId, LobbyGroup);
+        await SendGameList();
+    }
 
-        public GameLobbyHub(IRequiredActor<GameManager> gameManagerActor, GameModuleRegistry modules)
+    public Task LeaveLobby() => Groups.RemoveFromGroupAsync(Context.ConnectionId, LobbyGroup);
+
+    /// <summary>Send the current game list to the caller.</summary>
+    public async Task SendGameList()
+    {
+        try
         {
-            _gameManagerActor = gameManagerActor.ActorRef;
-            _modules = modules;
-        }
+            var reply = await _gameManager.Ask(new GameManagerMessages.GetGameList(), TimeSpan.FromSeconds(5));
 
-        public async Task JoinLobby()
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, "GameLobby");
-            
-            // Send current game list to the newly connected user
-            await SendGameList();
-        }
-
-        public async Task LeaveLobby()
-        {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, "GameLobby");
-        }
-
-        public async Task GetGameList()
-        {
-            await SendGameList();
-        }
-
-        /// <summary>The installed game types. Games are created through GameHub.Create.</summary>
-        public IReadOnlyList<GameInfo> GetGameTypes() => _modules.GameTypes;
-
-        public async Task SendGameList()
-        {
-            try
+            if (reply is GameManagerNotifications.BaseGameNotification[] gameList)
             {
-                var gameListResponse = await _gameManagerActor.Ask(new GameManagerMessages.GetGameList(), TimeSpan.FromSeconds(5));
-                
-                if (gameListResponse is GameManagerNotifications.BaseGameNotification[] gameList)
-                {
-                    await Clients.Caller.SendAsync("GameListUpdated", gameList);
-                }
-            }
-            catch (Exception ex)
-            {
-                await Clients.Caller.SendAsync("Error", $"Failed to get game list: {ex.Message}");
+                await Clients.Caller.SendAsync("GameListUpdated", gameList);
             }
         }
-
-        public override async Task OnDisconnectedAsync(Exception? exception)
+        catch (Exception ex)
         {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, "GameLobby");
-            await base.OnDisconnectedAsync(exception);
+            await Clients.Caller.SendAsync("Error", $"Failed to get game list: {ex.Message}");
         }
     }
 }

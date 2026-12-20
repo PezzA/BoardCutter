@@ -1,48 +1,52 @@
 <script lang="ts">
+  import { GameStatus, type LobbyGame } from "./games";
+  import { playPath, router } from "./router.svelte";
+
   interface Props {
-    game: any;
-    connectionStatus: string;
-    onJoinGame: (gameId: string) => void;
+    game: LobbyGame;
+    /** From the game's type; undefined if that type is no longer installed. */
+    maxPlayers?: number;
   }
 
-  let { game, connectionStatus, onJoinGame }: Props = $props();
+  let { game, maxPlayers }: Props = $props();
+
+  const statusLabels: Record<GameStatus, string> = {
+    [GameStatus.SettingUp]: "waiting",
+    [GameStatus.Running]: "active",
+    [GameStatus.Results]: "results",
+    [GameStatus.Complete]: "finished",
+  };
+
+  let canJoin = $derived(
+    game.status === GameStatus.SettingUp && maxPlayers !== undefined && game.players.length < maxPlayers,
+  );
 </script>
 
 <div class="game-card">
   <div class="game-header">
-    <h3 class="game-title">
-      {game.title || `Game ${game.id}`}
-    </h3>
+    <h3 class="game-title">{game.title || `Game ${game.id}`}</h3>
     <span
       class="game-status"
-      class:active={game.status === 1}
-      class:waiting={game.status === 0}
-      class:full={game.status === 2}
+      class:active={game.status === GameStatus.Running}
+      class:waiting={game.status === GameStatus.SettingUp}
+      class:full={game.status >= GameStatus.Results}
     >
-      {game.status === 1
-        ? "active"
-        : game.status === 0
-          ? "waiting"
-          : game.status === 2
-            ? "full"
-            : "unknown"}
+      {statusLabels[game.status] ?? "unknown"}
     </span>
   </div>
 
   <div class="game-info">
     <div class="info-row">
       <span class="label">Players:</span>
-      <span class="value">{game.players?.length || 0}</span>
+      <span class="value">{game.players.length}{maxPlayers ? ` / ${maxPlayers}` : ""}</span>
     </div>
 
-    {#if game.score !== undefined && game.score !== null}
-      <div class="info-row">
-        <span class="label">Score:</span>
-        <span class="value score-value">{game.score}</span>
-      </div>
-    {/if}
+    <div class="info-row">
+      <span class="label">Score:</span>
+      <span class="value score-value">{game.score}</span>
+    </div>
 
-    {#if game.players && game.players.length > 0}
+    {#if game.players.length > 0}
       <div class="info-row">
         <span class="label">Host:</span>
         <span class="value">{game.players[0].name || "Anonymous"}</span>
@@ -51,13 +55,9 @@
   </div>
 
   <div class="game-actions">
-    <button
-      class="join-button"
-      onclick={() => onJoinGame(game.id)}
-      disabled={connectionStatus !== "connected" || game.status === 2}
-    >
-      {game.status === 2 ? "Full" : "Join Game"}
-    </button>
+    <a class="join-button" href={playPath(game.tag, game.id)} onclick={router.link}>
+      {canJoin ? "Join game" : "Open"}
+    </a>
   </div>
 </div>
 
@@ -142,6 +142,9 @@
 
   .join-button {
     flex: 1;
+    display: block;
+    text-align: center;
+    text-decoration: none;
     background-color: #4caf50;
     color: white;
     border: none;
@@ -152,12 +155,7 @@
     transition: background-color 0.3s ease;
   }
 
-  .join-button:hover:not(:disabled) {
+  .join-button:hover {
     background-color: #45a049;
-  }
-
-  .join-button:disabled {
-    background-color: #ccc;
-    cursor: not-allowed;
   }
 </style>
