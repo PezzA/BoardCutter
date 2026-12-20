@@ -39,6 +39,11 @@ public class GameHub(
         if (!result.Success || result.GameId is null) throw new HubException(result.Error ?? "Could not create game");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GameGroups.For(result.GameId));
+
+        // The game broadcast its initial state while we were waiting, possibly before the caller
+        // was in the group. Rejoining (idempotent for the creator) broadcasts it again.
+        await _gameManager.Ask(new GameManagerMessages.JoinGameRequest(player, result.GameId), AskTimeout);
+
         return result.GameId;
     }
 

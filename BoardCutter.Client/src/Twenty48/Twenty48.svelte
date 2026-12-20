@@ -34,7 +34,7 @@
 
   // SignalR connection
   const signalRConnection = createReactiveSignalRConnection({
-    hubUrl: "/twenty48hub",
+    hubUrl: "/gamehub",
     withCredentials: true,
     automaticReconnect: true,
   });
@@ -90,19 +90,17 @@
     }
   }
 
+  function setUrlGameId(id: string | null) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("gameid", id);
+    else url.searchParams.delete("gameid");
+    history.replaceState(null, "", url.toString());
+  }
+
   // SignalR connection and handlers
   async function connectToSignalR(): Promise<void> {
     try {
-      // Set up event handlers
-      signalRConnection.on("SetPlayerGame", (data: PublicVisible) => {
-        if (data?.gameId) {
-          const url = new URL(window.location.href);
-          url.searchParams.set("gameid", data.gameId);
-          history.pushState(null, "", url.toString());
-        }
-      });
-
-      signalRConnection.on("PublicVisible", (data: PublicVisible) => {
+      signalRConnection.on("GameState", (data: PublicVisible) => {
         cells = data.cells || [];
         score = data.score || 0;
         status = data.status || 0;
@@ -111,34 +109,27 @@
 
       // The game in the URL no longer exists (e.g. the server restarted): start a fresh one.
       signalRConnection.on("GameNotFound", async () => {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("gameid");
-        history.replaceState(null, "", url.toString());
+        setUrlGameId(null);
         await startNewGame();
       });
 
-      signalRConnection.on("ErrorMessage", (message: string) => {
+      signalRConnection.on("GameError", (message: string) => {
         console.warn("Server error:", message);
       });
 
-      signalRConnection.on("PlayerStatus", async (message: any) => {
-        console.log("PlayerStatus:", message);
-        const urlParams = new URLSearchParams(window.location.search);
-        const currentGameId = urlParams.get("gameid") || "";
-
-        if (currentGameId === "") {
-          console.log("Starting new game");
-          await startNewGame();
-        }
+      // After an automatic reconnect we have a new connection: rejoin to get updates again.
+      signalRConnection.onStatusChange(async (s) => {
+        if (s === "connected" && gameId) await signalRConnection.invoke("Join", gameId);
       });
 
-      // Connect to hub
       await signalRConnection.connect();
 
-      const urlParams = new URLSearchParams(window.location.search);
-      const currentGameId = urlParams.get("gameid") || "";
-
-      await signalRConnection.invoke("CheckPlayerStatus", currentGameId);
+      const currentGameId = new URLSearchParams(window.location.search).get("gameid");
+      if (currentGameId) {
+        await signalRConnection.invoke("Join", currentGameId); // GameNotFound starts a new game
+      } else {
+        await startNewGame();
+      }
     } catch (err) {
       console.error("SignalR connection error:", err);
     }
@@ -147,7 +138,8 @@
   async function startNewGame(): Promise<void> {
     if (connectionStatus === "connected" && signalRConnection.connection) {
       try {
-        await signalRConnection.invoke("StartNew");
+        const newGameId: string = await signalRConnection.invoke("Create", "2048");
+        setUrlGameId(newGameId);
       } catch (err) {
         console.error("Failed to start new game:", err);
       }
@@ -211,7 +203,7 @@
   async function sendMove(direction: number) {
     if (signalRConnection.connection && gameId) {
       try {
-        await signalRConnection.invoke("Move", gameId, direction);
+        await signalRConnection.invoke("Send", gameId, "move", { direction });
       } catch (err) {
         console.error("Move failed:", err);
       }

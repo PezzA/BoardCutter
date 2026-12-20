@@ -1,78 +1,126 @@
-﻿using Akka.Actor;
-using Akka.TestKit.Xunit2;
+﻿using System.Text.Json;
+
+using Akka.Actor;
 
 using BoardCutter.Core;
 using BoardCutter.Core.Actors;
+using BoardCutter.Games.Abstractions;
+using BoardCutter.Games.Testing;
 
 using static BoardCutter.Core.Tests.TestDataSetup;
 
 namespace BoardCutter.Games.Twenty48.Tests;
 
-[Trait("Category", "UnitTests")]
-public class GameActorValidations : TestKit
+/// <summary>Supplies the deterministic tile placer to the module.</summary>
+internal sealed class PredictableServices : IServiceProvider
 {
-    private readonly TimeSpan _noMsgTimeout = TimeSpan.FromMilliseconds(20);
+    public object? GetService(Type serviceType) =>
+        serviceType == typeof(ITilePlacer) ? new PredictableTilePlacer() : null;
+}
 
+[Trait("Category", "UnitTests")]
+public class Twenty48ModuleContractTests : GameModuleContractTests<Twenty48Module>
+{
+    protected override IEnumerable<string> CommandTypes => ["move"];
 
-    [Fact(Skip = "Will circle back")]
-    public async void GameActor_CanStartGame()
+    protected override IServiceProvider Services => new PredictableServices();
+}
+
+[Trait("Category", "UnitTests")]
+public class GameActorTests : GameActorTestKit<Twenty48Module>
+{
+    protected override IServiceProvider Services => new PredictableServices();
+
+    [Fact]
+    public void Create_PlacesTwoTiles_AndRuns()
     {
-        var writerProbe = CreateTestProbe();
-        var creatorPlayer = GetTestPlayer("creator");
+        var writer = CreateTestProbe();
+        var game = CreateGame(writer, CreateTestProbe());
 
-        var gameId = "TestGameId";
+        game.Tell(new GameManagerMessages.CreateGameSpecificRequest(GetTestPlayer("p1"), "g1"));
 
-        Props gameActorProps = Props.Create(() => new GameActor(writerProbe, new PredictableTilePlacer()));
+        var created = ExpectMsg<GameManagerNotifications.GameCreated>(Timeout);
+        Assert.Equal(GameStatus.Running, created.Details.Status);
+        var state = Assert.IsType<PublicVisible>(writer.ExpectMsg<HubWriterMessages.WriteGroupObject>(Timeout).Payload);
+        Assert.Equal(2, state.Cells.Length);
+        Assert.Equal(0, state.Score);
+    }
 
-        var gameActor = ActorOfAsTestActorRef<GameActor>(gameActorProps, TestActor);
+    [Fact]
+    public void Move_MergesTiles_ScoresAndUpdatesLobby()
+    {
+        var writer = CreateTestProbe();
+        var parent = CreateTestProbe();
+        var game = CreateGame(writer, parent);
+        var player = GetTestPlayer("p1");
+        game.Tell(new GameManagerMessages.CreateGameSpecificRequest(player, "g1"));
+        ExpectMsg<GameManagerNotifications.GameCreated>(Timeout);
+        Drain(writer);
 
-        // Game Manager tells actor to Create the game.  This should result in a running game.
-        var resp = await gameActor.Ask(new GameManagerMessages.CreateGameSpecificRequest(creatorPlayer, gameId), _noMsgTimeout) as GameManagerNotifications.GameCreated;
+        // The predictable placer puts 2s at (0,0) and (0,1): moving down merges them into a 4.
+        game.Tell(new GameHostMessages.GameCommand(player, new Twenty48Commands.Move(Direction.Down)));
 
-        Assert.NotNull(resp);
-        Assert.Equal(gameId, resp.Details.Id);
-        Assert.Equal(GameStatus.Running, resp.Details.Status);
+        var state = Assert.IsType<PublicVisible>(writer.ExpectMsg<HubWriterMessages.WriteGroupObject>(Timeout).Payload);
+        Assert.Equal(4, state.Score);
+        Assert.Contains(state.Cells, c => c is { Value: 4, Merged: true, Destroy: false } && c.Point == new Point2D(0, 3));
+        Assert.Equal(4, parent.ExpectMsg<GameManagerNotifications.GameUpdated>(Timeout).Details.Score);
+    }
 
-        // Make sure the client gets the game message.
-        var msg = writerProbe.ExpectMsg<HubWriterMessages.WriteClientObject>(_noMsgTimeout);
+    [Fact]
+    public void Move_FromAnotherPlayer_IsRejected()
+    {
+        var writer = CreateTestProbe();
+        var game = CreateGame(writer, CreateTestProbe());
+        game.Tell(new GameManagerMessages.CreateGameSpecificRequest(GetTestPlayer("p1"), "g1"));
+        ExpectMsg<GameManagerNotifications.GameCreated>(Timeout);
+        Drain(writer);
 
-        Assert.IsType<PublicVisible>(msg.Payload);
+        var other = GetTestPlayer("p2");
+        game.Tell(new GameHostMessages.GameCommand(other, new Twenty48Commands.Move(Direction.Down)));
 
-        var unwrappedMsg = msg.Payload as PublicVisible;
+        var error = writer.ExpectMsg<HubWriterMessages.WriteClientObject>(Timeout);
+        Assert.Equal(GameClientMessages.GameError, error.Message);
+        Assert.Equal(other.Id, error.Player.Id);
+    }
 
-        Assert.NotNull(unwrappedMsg);
-        Assert.Equal(GameStatus.Running, unwrappedMsg.Status);
-        Assert.Equal(gameId, unwrappedMsg.GameId);
-        Assert.Equal(0, unwrappedMsg.Score);
+    [Theory]
+    [InlineData("""{"direction":"up"}""", Direction.Up)]
+    [InlineData("""{"direction":"Right"}""", Direction.Right)]
+    [InlineData("""{"direction":1}""", Direction.Down)]
+    public void ParseCommand_Move(string json, Direction expected)
+    {
+        using var doc = JsonDocument.Parse(json);
 
-        // Make a move
-        gameActor.Tell(new GameMessages.MoveRequest(creatorPlayer, Direction.Right));
-        var msg2 = writerProbe.ExpectMsg<HubWriterMessages.WriteClientObject>(_noMsgTimeout);
+        var command = Assert.IsType<Twenty48Commands.Move>(Module.ParseCommand("move", doc.RootElement));
+        Assert.Equal(expected, command.Direction);
+    }
 
-        Assert.IsType<PublicVisible>(msg2.Payload);
+    [Theory]
+    [InlineData("""{"direction":"sideways"}""")]
+    [InlineData("""{"direction":9}""")]
+    [InlineData("""{"dir":"up"}""")]
+    public void ParseCommand_InvalidMove_ReturnsNull(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
 
-        var unwrappedMsg2 = msg2.Payload as PublicVisible;
+        Assert.Null(Module.ParseCommand("move", doc.RootElement));
+    }
 
-        Assert.NotNull(unwrappedMsg2);
-        Assert.Equal(gameId, unwrappedMsg2.GameId);
-        //Assert.Equal(4, unwrappedMsg2.Score);
+    [Fact]
+    public void IsGameOver_FullGridWithNoMerges()
+    {
+        var grid = new Dictionary<int, NumberCell>();
+        int[] values = [2, 4];
+        for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++)
+        {
+            var id = grid.Count + 1;
+            grid[id] = new NumberCell(id, values[(x + y) % 2], new Point2D(x, y), false, false, false);
+        }
 
-        // Make another move
-        gameActor.Tell(new GameMessages.MoveRequest(creatorPlayer, Direction.Down));
+        Assert.True(Twenty48Rules.IsGameOver(grid, 4));
 
-        var msg3 = writerProbe.ExpectMsg<HubWriterMessages.WriteClientObject>(_noMsgTimeout);
-
-        Assert.IsType<PublicVisible>(msg3.Payload);
-
-        var unwrappedMsg3 = msg3.Payload as PublicVisible;
-
-        Assert.NotNull(unwrappedMsg3);
-        Assert.Equal(gameId, unwrappedMsg3.GameId);
-        //Assert.Equal(4, unwrappedMsg3.Score);
-
-
-        // Finish
-        await writerProbe.ExpectNoMsgAsync(_noMsgTimeout);
-        await ExpectNoMsgAsync(_noMsgTimeout);
+        grid[1] = grid[1] with { Value = 4 }; // (0,0) now matches its neighbour at (1,0)
+        Assert.False(Twenty48Rules.IsGameOver(grid, 4));
     }
 }

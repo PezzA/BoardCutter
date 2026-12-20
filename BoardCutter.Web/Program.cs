@@ -7,7 +7,6 @@ using BoardCutter.Core.Actors;
 using BoardCutter.Core.Actors.HubWriter;
 using BoardCutter.Core.Players;
 using BoardCutter.Games.Abstractions;
-using BoardCutter.Games.Twenty48;
 using BoardCutter.Web.Extensions;
 using BoardCutter.Web.Hubs;
 using BoardCutter.Web.Middleware;
@@ -49,14 +48,6 @@ builder.Services.AddGameModules();
 builder.Services.AddAkka("MyActorSystem", configurationBuilder => configurationBuilder
     .WithActors((system, registry, resolver) =>
     {
-        var twenty48HubWriter =
-            system.ActorOf(
-                Props.Create(() =>
-                    new HubClientWriter<Twenty48Hub>(
-                        resolver.GetService<IHubContext<Twenty48Hub>>(),
-                        resolver.GetService<IPlayerService>())),
-                "2048HubWriter");
-
         var lobbyHubWriter =
             system.ActorOf(
                 Props.Create(() =>
@@ -77,9 +68,6 @@ builder.Services.AddAkka("MyActorSystem", configurationBuilder => configurationB
         var moduleContext = new GameModuleContext(gameHubWriter, resolver.GetService<IServiceProvider>());
         var gameActors = resolver.GetService<GameModuleRegistry>().Modules
             .ToDictionary(m => m.Info.Tag, m => m.CreateActor(moduleContext));
-
-        // Legacy 2048 wiring (Twenty48Hub); replaced by its module in Phase 3.
-        gameActors.TryAdd("2048", Props.Create(() => new GameActor(twenty48HubWriter, new RandomTilePlacer())));
 
         var gameManagerActor =
             system.ActorOf(
@@ -166,7 +154,6 @@ if (Directory.Exists(clientDistPath))
 app.MapHealthChecks("/health");
 
 app.MapHub<GameHub>("/gamehub");
-app.MapHub<Twenty48Hub>("/twenty48hub");
 app.MapHub<GameLobbyHub>("/gamelobbyhub");
 
 app.UseStaticFiles();

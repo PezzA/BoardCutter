@@ -52,7 +52,7 @@ public class ShuntTests
         bool expectedHasChanged,
         int expectedScoreIncrement)
     {
-        (bool actualHasChanged, int actualScoreIncrement) = GameActor.ShuntUp(
+        (bool actualHasChanged, int actualScoreIncrement) = Twenty48Rules.ShuntUp(
             inputGrid,
             gridSize);
 
@@ -108,7 +108,7 @@ public class ShuntTests
         bool expectedHasChanged,
         int expectedScoreIncrement)
     {
-        (bool actualHasChanged, int actualScoreIncrement) = GameActor.ShuntDown(
+        (bool actualHasChanged, int actualScoreIncrement) = Twenty48Rules.ShuntDown(
             inputGrid,
             gridSize);
 
@@ -164,7 +164,7 @@ public class ShuntTests
         bool expectedHasChanged,
         int expectedScoreIncrement)
     {
-        (bool actualHasChanged, int actualScoreIncrement) = GameActor.ShuntLeft(
+        (bool actualHasChanged, int actualScoreIncrement) = Twenty48Rules.ShuntLeft(
             inputGrid,
             gridSize);
 
@@ -220,7 +220,7 @@ public class ShuntTests
         bool expectedHasChanged,
         int expectedScoreIncrement)
     {
-        (bool actualHasChanged, int actualScoreIncrement) = GameActor.ShuntRight(
+        (bool actualHasChanged, int actualScoreIncrement) = Twenty48Rules.ShuntRight(
             inputGrid,
             gridSize);
 
@@ -285,7 +285,7 @@ public class ShuntTests
         bool expectedHasChanged,
         int expectedScoreIncrement)
     {
-        (bool actualHasChanged, int actualScoreIncrement) = GameActor.ShuntCell(
+        (bool actualHasChanged, int actualScoreIncrement) = Twenty48Rules.ShuntCell(
             cellId,
             inputGrid,
             xInc,

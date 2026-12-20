@@ -29,7 +29,11 @@ public interface IGameModule
 {
     GameInfo Info { get; }
 
-    /// <summary>Props for one game instance. Usually an actor deriving from <see cref="GameActorBase"/>.</summary>
+    /// <summary>
+    /// Props for the game's actor, usually one deriving from <see cref="GameActorBase"/>.
+    /// Called once at startup; the same Props creates every game of this type, so create any
+    /// per-game dependency inside the Props factory expression rather than capturing one instance.
+    /// </summary>
     Props CreateActor(GameModuleContext context);
 
     /// <summary>
