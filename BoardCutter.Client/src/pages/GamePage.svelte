@@ -10,9 +10,10 @@
     /** Null: create a new game. */
     gameId: string | null;
     displayName: string;
+    playerName: string;
   }
 
-  let { tag, gameId, displayName }: Props = $props();
+  let { tag, gameId, displayName, playerName }: Props = $props();
 
   // App.svelte re-creates this page per route ({#key}), so reading `tag` once is intended.
   const session = new GameSession(untrack(() => tag));
@@ -63,7 +64,7 @@
   {#if session.isPlayer === false}
     <p class="message">You are watching this game.</p>
   {/if}
-  <GameComponent {session} {newGame} />
+  <GameComponent {session} {playerName} {newGame} />
 {:else}
   <p class="message">Loading…</p>
 {/if}

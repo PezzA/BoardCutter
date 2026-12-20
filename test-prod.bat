@@ -1,17 +1,12 @@
-﻿@echo off
+@echo off
 echo Starting production build...
 
-echo Changing to BoardCutter.Client directory...
-cd /d "./BoardCutter.Client"
-
+rem npm workspaces: install once at the repo root, then build the client into BoardCutter.Web/wwwroot.
 echo Running npm install...
 call npm install
 
 echo Running npm build...
 call npm run build
-
-echo Changing back to root directory...
-cd ..
 
 echo Setting environment to Production...
 set ASPNETCORE_ENVIRONMENT=Production

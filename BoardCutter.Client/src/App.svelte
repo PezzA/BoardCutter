@@ -56,7 +56,7 @@
     <GameList {gameTypes} />
   {:else if route.name === "play"}
     {#key route.tag + (route.gameId ?? "")}
-      <GamePage tag={route.tag} gameId={route.gameId} displayName={currentType?.displayName ?? route.tag} />
+      <GamePage tag={route.tag} gameId={route.gameId} displayName={currentType?.displayName ?? route.tag} playerName={user.name} />
     {/key}
   {:else}
     <h1>Page not found</h1>

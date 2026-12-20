@@ -9,7 +9,7 @@ export enum GameStatus {
   Complete = 3,
 }
 
-/** Mirrors BoardCutter.Games.Abstractions.GameInfo (from GameLobbyHub.GetGameTypes). */
+/** Mirrors BoardCutter.Games.Abstractions.GameInfo (GET /api/games). */
 export interface GameInfo {
   tag: string;
   displayName: string;
@@ -32,6 +32,8 @@ export interface LobbyGame {
 export interface GameComponentProps<TState = any> {
   /** Connection to this game: `state`, `isPlayer`, `send(type, payload)`, `on(method, cb)`. */
   session: GameSession<TState>;
+  /** The signed-in user's name; matches `Player.Name` in game state (players are keyed by name). */
+  playerName: string;
   /** Start a new game of the same type (e.g. a "Play again" button). */
   newGame: () => Promise<void>;
 }

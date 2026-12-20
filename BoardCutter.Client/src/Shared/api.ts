@@ -1,7 +1,7 @@
 import type { GameInfo } from "./games";
 
 export interface CurrentUser {
-  name: string | null;
+  name: string;
   isAnonymous: boolean;
 }
 

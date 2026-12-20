@@ -14,11 +14,17 @@ steps:
     version: '9.0.x'
     installationPath: $(Agent.ToolsDirectory)/dotnet
 
-- script: npm install && npm run build
-  workingDirectory: BoardCutter.Client
-  displayName: 'Build Client App'  
+# npm workspaces: one install at the repo root covers BoardCutter.Client and every game's client folder.
+# The build writes the client into BoardCutter.Web/wwwroot, which dotnet publish then includes.
+- script: npm ci && npm run build
+  displayName: 'Build Client App'
 
-- script: dotnet publish --configuration Release --output $(Build.ArtifactStagingDirectory)
+# build.proj (Microsoft.Build.Traversal) finds every BoardCutter.* project, so new games and
+# their tests are built and run without editing this pipeline.
+- script: dotnet test build.proj --configuration $(buildConfiguration)
+  displayName: 'Build and Test'
+
+- script: dotnet publish BoardCutter.Web/BoardCutter.Web.csproj --configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)
   displayName: 'Publish Project'
 
 - task: ArchiveFiles@2

@@ -4,6 +4,23 @@
 
 **Acceptance test:** add a small sample game (e.g. tic-tac-toe). `git status` must show only new paths under `BoardCutter.Games.TicTacToe/` and `BoardCutter.Games.TicTacToe.Tests/`, and the game must show up in the lobby, be playable, and have its tests run under `dotnet test`.
 
+## Status: implemented (phases 0–7)
+
+All phases were implemented with the default decisions D1–D3. Where the implementation differs from the plan below, it is because something simpler turned out to be enough:
+
+- **`ParseCommand(type, payload)` has no `Player` parameter.** The base actor checks who may act (players only, game not complete), so parsing doesn't need the caller.
+- **The hub manages SignalR groups, not the actors.** `GameHub.Create` and `Join` add the connection to `game:{id}`. No `AddToGroup` writer message was needed.
+- **Resync is done by `Join`.** Joining a game you are already in rebroadcasts the state. The client re-calls `Join` after reconnecting, so there is no separate `Resync` hub method and no group rejoin in `OnConnectedAsync`.
+- **Game types come from `GET /api/games`**, not `GameLobbyHub.GetGameTypes()`. The client already needs `/api/me` before it connects.
+- **Base-class names.** The plan's `ReportUpdated` / `ReportEnded` / abstract `Describe` became `StateChanged()` / `EndGame()` (which broadcasts first) and a non-abstract `Describe()`. Games override `GetPublicState`, `OnCommand` and optionally `Score`, `Title`, `OnCreated`, `OnPlayerJoined`. Spectators (joiners beyond `MaxPlayers`) are built in.
+- **The `useGame` helper is a `GameSession` class** (`src/Shared/gameSession.svelte.ts`), owned by `GamePage`. It is passed to game components as `session`, together with `playerName` and `newGame`.
+- **Discovery happens in `AddGameModules()`** (`BoardCutter.Web/Extensions`), which fills a `GameModuleRegistry` from `BoardCutter.Games.*.dll` in the output folder.
+- **Hardening found along the way:**
+  - GameManager's supervisor stops crashed games and watches its children.
+  - The anonymous cookie authenticates the request that creates it.
+  - Each game gets its own tile placer (Props are reused).
+  - The creator is joined after being added to the group, so the first state broadcast isn't missed.
+
 ## Where we are today
 
 Adding 2048 required edits to: `Program.cs` (hub writer, `gameActors` entry, `MapHub`), `BoardCutter.Web.csproj`, `BoardCutter.sln`, `vite.config.ts` (entry), `_Layout.cshtml` (nav link), and a new Razor page plus a Vite entry file. Each game also has its own hub, which duplicates the player lookup and game lookup code.

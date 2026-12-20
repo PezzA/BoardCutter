@@ -1,52 +1,74 @@
 ---
 name: akka-scaffold
-description: Scaffold Akka.NET backend structure for BoardCutter — a whole new game (project, actor, messages, hub, Program.cs wiring, tests, frontend entry) or a single actor/message set inside an existing project. Use when the user asks to add a game, create an actor, add actor messages, or set up an actor-based backend feature.
+description: Scaffold Akka.NET backend structure for BoardCutter — a whole new game module (server project with IGameModule + GameActorBase actor, tests, and the game's Svelte client folder) or a single actor/message set inside an existing project. Use when the user asks to add a game, create an actor, add actor messages, or set up an actor-based backend feature.
 ---
 
 # Akka.NET scaffolding for BoardCutter
 
-Generate code that matches the existing 2048 implementation (`BoardCutter.Games.Twenty48`). It is the reference: read `GameActor.cs`, `GameMessages.cs`, `Server2048Messages.cs`, `Twenty48Hub.cs` and `GameActorTests.cs` before you generate anything, and copy their conventions over the templates if the two disagree.
+A game is a **self-contained module**: two new folders, and no edits to existing code.
 
-Code templates are in [templates.md](templates.md). Replace `{{Game}}` (PascalCase, e.g. `Chess`), `{{game}}` (lowercase, e.g. `chess`) and `{{tag}}` (the GameManager tag, e.g. `chess`).
+```
+BoardCutter.Games.{{Game}}/          IGameModule + actor + rules (+ client/ for the UI)
+  client/index.ts                    default-exports { tag, component }
+  client/{{Game}}.svelte
+BoardCutter.Games.{{Game}}.Tests/    contract tests + actor tests + rule tests
+```
 
-## Step 0: Decide the scope
+How it gets picked up, so you don't wire anything by hand:
+- `BoardCutter.Web.csproj` has a wildcard `ProjectReference` to `BoardCutter.Games.*`. At startup, `GameModuleDiscovery` scans the output folder for `IGameModule` classes, and `GameManager` gets a tag → `Props` entry for each one.
+- The generic `GameHub` (`/gamehub`) handles `Create(tag)`, `Join(gameId)` and `Send(gameId, type, payload)` for every game. It calls the module's `ParseCommand` and tells the actor `GameHostMessages.GameCommand`.
+- The client finds `BoardCutter.Games.*/client/index.ts` through `import.meta.glob`. `/play/{tag}` opens it, and the lobby lists the game from `GET /api/games`.
+- `build.proj` (Traversal) finds the test project, and CI runs it.
+
+The 2048 module (`BoardCutter.Games.Twenty48`) is the reference for single-player games. `CounterModule` in `BoardCutter.Games.Abstractions.Tests` is the smallest multiplayer example. Read `GameActorBase.cs` and `GameProtocol.cs` in `BoardCutter.Games.Abstractions` before you generate anything. If they disagree with the templates, follow them.
+
+Code templates are in [templates.md](templates.md). Replace these placeholders:
+- `{{Game}}`: PascalCase, e.g. `TicTacToe`;
+- `{{tag}}`: the lowercase game tag, e.g. `tictactoe`, matching `^[a-z0-9][a-z0-9-]*$`;
+- `{{Display}}`: the display name.
+
+## Step 0: decide the scope
 
 Ask only if it isn't clear from the request:
 - **New game**: do every step below.
-- **New actor in an existing project**: do steps 2–3 and 7 only, and wire the actor up as a child of whichever actor owns it, not in `GameManager`.
-- **Turn structure**: is the game single-player (like 2048, owner-only moves) or multiplayer (join, turn order)? Multiplayer games need a `JoinGameRequest` handler and a player list. They also need a SignalR group per game, sent with `WriteGroupObject`, rather than per-player writes.
+- **New actor inside an existing game**: write it as a plain `ReceiveActor` child of the game actor (`Context.ActorOf`), with its messages as nested records. Don't involve `GameManager`. Do step 5's tests only.
+- **Players**: decide `MinPlayers` and `MaxPlayers`. Joiners beyond `MaxPlayers`, and anyone joining after the game has ended, become spectators: they receive state but their commands are rejected. The base class moves the game from `SettingUp` to `Running` as soon as `MinPlayers` players are in: on creation if that is 1, otherwise on a join. Override `OnCreated` or `OnPlayerJoined` only when there is extra setup to do, such as dealing cards or picking who goes first.
 
 ## Steps for a new game
 
-1. **Projects.** Create `BoardCutter.Games.{{Game}}` and `BoardCutter.Games.{{Game}}.Tests` with `dotnet new classlib` / `dotnet new xunit`. Then make both `.csproj` files match the Twenty48 ones (net9.0, nullable, Akka 1.5.42, Akka.Hosting, the same test packages). Run `dotnet sln add` for both, and add a ProjectReference from `BoardCutter.Web` to the game project.
-2. **Messages.** Write `{{Game}}Messages.cs` (requests, nested records carrying `Player`) and `Server{{Game}}Messages.cs` (string constants for the SignalR method names sent to clients). Use template sections A and B.
-3. **Actor.** Write `GameActor.cs` from template C. It must:
-   - handle `GameManagerMessages.CreateGameSpecificRequest`, set the owner and game ID, and reply `GameCreated` to `Context.Sender`;
-   - send `GameUpdated` to `Context.Parent` after every state change, and `GameEnded` when the game finishes;
-   - send all client output through the injected hub-writer `IActorRef`;
-   - take any randomness or other external dependency as a constructor interface (like `ITilePlacer`), so tests can be deterministic;
-   - keep game rules in pure static/extension methods (like `GridExtensions`) so they can be unit-tested without actors.
-4. **Hub.** Write `{{Game}}Hub.cs` in the game project from template D. It must be `[Authorize]`, resolve the player through `IPlayerService`, and only forward to actors.
-5. **Wiring.** In `BoardCutter.Web/Program.cs`, using template E:
-   - inside `WithActors`: create a `HubClientWriter<{{Game}}Hub>` named `{{Game}}HubWriter`, and add `{ "{{tag}}", Props.Create(() => new GameActor(...)) }` to `gameActors`;
-   - after the existing hub mappings: `app.MapHub<{{Game}}Hub>("/{{game}}hub");`.
-   - Two game projects will each have a class called `GameActor`, so use a namespace alias or the fully qualified name.
-6. **Frontend.** Hand this to the `frontend-dev` agent if it's available, otherwise do it yourself using template F:
-   - `src/{{Game}}/{{Game}}.svelte`, `src/entries/{{game}}.ts`, a `vite.config.ts` input entry, and `BoardCutter.Web/Pages/{{Game}}.cshtml` setting `ViewData["SvelteEntry"] = "{{game}}"`.
-   - Tell it the hub URL, the hub method names, the server message names and the payload record shapes.
-7. **Tests.** Use template G. Write at least:
-   - a creation test: `CreateGameSpecificRequest` produces `GameCreated` with status `Running` (or `SettingUp`) and a client write;
-   - a happy-path move test with a deterministic dependency;
-   - a rejection test (wrong player, or a move after the game is complete) that produces an error write;
-   - `[Theory]` tests for the pure rule functions.
+1. **Projects** (template A). Create `BoardCutter.Games.{{Game}}` (classlib), which references only `BoardCutter.Games.Abstractions`. Create `BoardCutter.Games.{{Game}}.Tests`, which references the game and `BoardCutter.Games.Testing`. Copy the 2048 `.csproj` files.
+   - `dotnet sln add` is optional, for IDE convenience only.
+   - **Do not** edit `BoardCutter.Web`, `Program.cs`, `vite.config.ts` or any other existing file.
+2. **Module** (template B). `{{Game}}Module : IGameModule`:
+   - `Info`: tag, display name, player counts, a one-line description.
+   - `CreateActor(context)` returns `Props.Create(() => new {{Game}}Actor(context.ClientWriter, info, ...))`. **Props are reused for every game.** Anything that has state per game (a `Random`, a deck) must be created *inside* that expression, through a static factory method, never captured from outside.
+   - `ParseCommand(type, payload)` turns `{type, JSON payload}` into a command record, or returns `null` for anything unknown or malformed. It must never throw. This method is the security boundary for client input.
+3. **Actor** (template C). `{{Game}}Actor : GameActorBase`:
+   - Implement `GetPublicState()`, a record serialized camelCase to every client in the game's group. Never put secrets or connection IDs in it. Also implement `OnCommand(player, command)`.
+   - The base class has already rejected commands from non-players and commands after the game is complete. You check the game's own rules (whose turn it is, a legal move) and call `SendError(player, "...")` when a rule is broken.
+   - After a state change, call `StateChanged()`, which broadcasts and updates the lobby. To finish, call `EndGame()`. Override `Score`, `Title`, `OnCreated` and `OnPlayerJoined` as needed.
+   - Keep the rules in a pure static class (`{{Game}}Rules`) so they can be tested without actors. Take randomness through an interface the tests can replace (see `ITilePlacer`).
+4. **Client** (template D). In `BoardCutter.Games.{{Game}}/client/`:
+   - `index.ts` default-exports `{ tag: "{{tag}}", component }`;
+   - `{{Game}}.svelte` takes the `GameComponentProps` `{ session, playerName, newGame }`. It renders `session.state` and calls `session.send("type", payload)`.
+   - Import shared code only through `$shared/...`. Keep styles scoped, with no `:global` rules.
+   - Hand this step to the `frontend-dev` agent if it is available. Tell it the state shape and the command types.
+5. **Tests** (template E):
+   - `{{Game}}ModuleContractTests : GameModuleContractTests<{{Game}}Module>`, listing `CommandTypes`. This alone covers creation, resync, rejecting non-players and `ParseCommand` robustness.
+   - Actor tests using `GameActorTestKit<{{Game}}Module>`: a happy path, a rule violation that produces a `GameError`, and the game ending, which sends `GameEnded` to the parent.
+   - `[Theory]` tests for the rule functions.
 
 ## Rules that are easy to get wrong
 
 - Never block in an actor (`.Result`, `.Wait()`). Never use `Sender` or `Context` after an `await` or inside a deferred lambda without copying it into a local first.
-- Message records must be immutable. Do not put `IActorRef`s to hubs or the `HubCallerContext` inside messages.
-- The SignalR method names in `Server{{Game}}Messages` are a contract with the frontend. Any change must be made on both sides.
-- `GameManager` throws `KeyNotFoundException` if the tag in `CreateGameRequest` is not in `gameActors`. The tag sent by the hub, the dictionary key, and what the lobby's `CreateGame(gameTag)` sends must all match.
+- Command and state records must be immutable. Never put `IActorRef`s or hub objects into them.
+- Command type strings and the state shape are a contract with `client/`, so change both sides together. The client receives the state camelCased (`System.Text.Json`), and enums arrive as numbers.
+- The tag must be identical in `GameInfo`, in `client/index.ts` and in any links.
+- Players are identified by `Player.Id` on the server. The client only knows its own `playerName`, which is unique per user, so include player names in the state if the UI needs to say "your turn".
 
 ## Finish
 
-Run `dotnet build` and `dotnet test`, and `npm run check` if the frontend was touched. Report what was created, the hub URL and the method contract, and any test failures with their output.
+Run `dotnet build build.proj`, `dotnet test build.proj`, `npm run check` and `npm run build`. Confirm with `git status` that only the two new folders were added. Report:
+- the tag, the commands and the state shape;
+- the test results, with output for any failure;
+- how to play it: `/play/{{tag}}`, or from the lobby.

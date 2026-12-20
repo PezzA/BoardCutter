@@ -1,261 +1,282 @@
-# akka-scaffold templates
+# Game module templates
 
-Placeholders: `{{Game}}` PascalCase, `{{game}}` lowercase, `{{tag}}` the GameManager tag. These are starting points. Where they differ from `BoardCutter.Games.Twenty48`, the 2048 code wins.
+Placeholders:
+- `{{Game}}`: PascalCase;
+- `{{tag}}`: lowercase tag;
+- `{{Display}}`: display name.
 
-## A. `{{Game}}Messages.cs`
+The examples are for a turn-based multiplayer game. For a single-player game, set `MaxPlayers: 1` and drop the turn handling.
+
+## A. Projects
+
+`BoardCutter.Games.{{Game}}/BoardCutter.Games.{{Game}}.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
+    </ItemGroup>
+</Project>
+```
+
+`BoardCutter.Games.{{Game}}.Tests/BoardCutter.Games.{{Game}}.Tests.csproj`: copy `BoardCutter.Games.Twenty48.Tests.csproj` and change only the game `ProjectReference`. Keep the reference to `BoardCutter.Games.Testing`, which brings in Akka.TestKit and `TestDataSetup`.
+
+## B. Module (`{{Game}}Module.cs`)
 
 ```csharp
-using BoardCutter.Core.Players;
+using System.Text.Json;
+
+using Akka.Actor;
+
+using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Games.{{Game}};
 
-public class {{Game}}Messages
+/// <summary>Client → server commands. Each comment documents the wire format.</summary>
+public static class {{Game}}Commands
 {
-    public record MoveRequest(Player Player /*, move data */);
-    public record BroadcastRequest(Player Player);
-    public record LeaveGameRequest(Player Player);
+    /// <summary>"play" with payload <c>{ "cell": 0-8 }</c>.</summary>
+    public record Play(int Cell);
+}
+
+public class {{Game}}Module : IGameModule
+{
+    public GameInfo Info { get; } = new("{{tag}}", "{{Display}}", MinPlayers: 2, MaxPlayers: 2,
+        Description: "One line for the lobby.");
+
+    public Props CreateActor(GameModuleContext context)
+    {
+        var info = Info;
+        // Props are reused for every game: anything stateful must be created inside this expression.
+        return Props.Create(() => new {{Game}}Actor(context.ClientWriter, info));
+    }
+
+    /// <summary>Untrusted client input → command, or null. Must never throw.</summary>
+    public object? ParseCommand(string type, JsonElement payload)
+    {
+        switch (type)
+        {
+            case "play":
+                if (payload.ValueKind == JsonValueKind.Object
+                    && payload.TryGetProperty("cell", out var cell)
+                    && cell.ValueKind == JsonValueKind.Number
+                    && cell.TryGetInt32(out var index))
+                {
+                    return new {{Game}}Commands.Play(index);
+                }
+                return null;
+
+            default:
+                return null;
+        }
+    }
 }
 ```
 
-## B. `Server{{Game}}Messages.cs` (SignalR client method names)
-
-```csharp
-namespace BoardCutter.Games.{{Game}};
-
-public static class Server{{Game}}Messages
-{
-    public const string SetPlayerGame = "SetPlayerGame";
-    public const string PublicVisible = "PublicVisible";
-    public const string ErrorMessage = "ErrorMessage";
-}
-```
-
-## C. `GameActor.cs`
+## C. Actor (`{{Game}}Actor.cs`) and rules (`{{Game}}Rules.cs`)
 
 ```csharp
 using Akka.Actor;
 
 using BoardCutter.Core;
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Exceptions;
 using BoardCutter.Core.Players;
+using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Games.{{Game}};
 
-public class GameActor : ReceiveActor
+/// <summary>What every client sees (serialized camelCase). No secrets, no connection IDs.</summary>
+public record {{Game}}State(
+    string GameId,
+    GameStatus Status,
+    string[] Players,     // names, in seat order: the client matches its playerName
+    int CurrentTurn,      // seat index
+    /* game-specific fields */
+    string? Winner);
+
+public class {{Game}}Actor(IActorRef clientWriter, GameInfo info) : GameActorBase(clientWriter, info)
 {
-    private readonly IActorRef _hubWriterActor;
-    private Player? _owner;
-    private string _gameId = Guid.NewGuid().ToString();
-    private GameStatus _gameStatus = GameStatus.SettingUp;
-    private int _score;
+    private int _turn;
+    private string? _winner;
 
-    public GameActor(IActorRef hubWriterActor /*, IDeterministicDependency dep */)
+    protected override object GetPublicState() => new {{Game}}State(
+        GameId, Status, Players.Select(p => p.Name).ToArray(), _turn, _winner);
+
+    protected override void OnCommand(Player player, object command)
     {
-        _hubWriterActor = hubWriterActor;
-
-        Receive<GameManagerMessages.CreateGameSpecificRequest>(CreateGame);
-        Receive<{{Game}}Messages.MoveRequest>(MoveRequest);
-        Receive<{{Game}}Messages.BroadcastRequest>(_ => BroadcastVisible());
-    }
-
-    private GameManagerNotifications.BaseGameNotification GetBaseDetails() =>
-        _owner == null
-            ? throw new InvalidGameStateException("No Owner detected")
-            : new(_gameId, "{{Game}}", "{{tag}}", _gameStatus, [_owner], _score);
-
-    private void CreateGame(GameManagerMessages.CreateGameSpecificRequest message)
-    {
-        _owner = message.Player;
-        _gameId = string.IsNullOrEmpty(message.GameId) ? _gameId : message.GameId;
-        _gameStatus = GameStatus.Running;
-
-        Sender.Tell(new GameManagerNotifications.GameCreated(GetBaseDetails()));
-        _hubWriterActor.Tell(new HubWriterMessages.WriteClientObject(
-            _owner, Server{{Game}}Messages.SetPlayerGame, GetPublicVisible()));
-    }
-
-    private void MoveRequest({{Game}}Messages.MoveRequest message)
-    {
-        if (_owner == null) throw new InvalidGameStateException("Owner is null");
-
-        if (_gameStatus != GameStatus.Running)
+        // The base class has already rejected non-players and finished games.
+        if (Status != GameStatus.Running)
         {
-            SendError(message.Player, "Game is not running");
+            SendError(player, "Waiting for another player to join.");
             return;
         }
 
-        // Apply rules via pure functions here, update _score / _gameStatus.
+        switch (command)
+        {
+            case {{Game}}Commands.Play play:
+                if (Players[_turn].Id != player.Id)
+                {
+                    SendError(player, "It's not your turn.");
+                    return;
+                }
 
-        Context.Parent.Tell(_gameStatus == GameStatus.Complete
-            ? new GameManagerNotifications.GameEnded(GetBaseDetails())
-            : new GameManagerNotifications.GameUpdated(GetBaseDetails()));
-
-        BroadcastVisible();
-    }
-
-    private void SendError(Player player, string error) =>
-        _hubWriterActor.Tell(new HubWriterMessages.WriteClientObject(
-            player, Server{{Game}}Messages.ErrorMessage, error));
-
-    private void BroadcastVisible()
-    {
-        if (_owner == null) return;
-        _hubWriterActor.Tell(new HubWriterMessages.WriteClientObject(
-            _owner, Server{{Game}}Messages.PublicVisible, GetPublicVisible()));
-    }
-
-    private object GetPublicVisible() => new { GameId = _gameId, Score = _score, Status = _gameStatus };
-    // Replace with a public record, e.g. `public record PublicVisible(...)`, mirrored in TypeScript.
-}
-```
-
-Note: sending `GameEnded` makes `GameManager` stop this actor (GracefulStop). Send the final broadcast **before** or **with** it, never after.
-
-## D. `{{Game}}Hub.cs`
-
-```csharp
-using Akka.Actor;
-using Akka.Hosting;
-
-using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
-
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.SignalR;
-
-namespace BoardCutter.Games.{{Game}};
-
-[Authorize]
-public class {{Game}}Hub(IRequiredActor<GameManager> gameManager, IPlayerService playerService) : Hub
-{
-    private readonly IActorRef _gameManager = gameManager.ActorRef;
-
-    private async Task<Player> GetPlayer()
-    {
-        var userName = Context.User?.Identity?.Name;
-        if (string.IsNullOrEmpty(userName)) throw new InvalidDataException("Should have a user");
-        return await playerService.AddOrUpdatePlayer(userName, Context.ConnectionId, true);
-    }
-
-    private async Task<IActorRef?> GetGameActor(string gameId) =>
-        await _gameManager.Ask(new GameManagerMessages.GetGameRequest(gameId), TimeSpan.FromSeconds(1))
-            is GameManagerMessages.GetGameDetails details ? details.GameActor : null;
-
-    public async Task StartNew() =>
-        _gameManager.Tell(new GameManagerMessages.CreateGameRequest(await GetPlayer(), "{{tag}}"));
-
-    public async Task Move(string gameId /*, move data */)
-    {
-        var player = await GetPlayer();
-        var game = await GetGameActor(gameId);
-        game?.Tell(new {{Game}}Messages.MoveRequest(player));
+                // Validate with {{Game}}Rules, apply, then:
+                // if (finished) { _winner = ...; EndGame(); return; }
+                _turn = (_turn + 1) % Players.Count;
+                StateChanged();
+                break;
+        }
     }
 }
 ```
 
-`GameManager.GetGame` does not reply when the ID is unknown, so the `Ask` will time out and throw `AskTimeoutException`. Catch it, or add a "not found" reply to `GameManager`.
+`{{Game}}Rules` is a `public static class` of pure functions (legal move, apply, winner) with no actor types, so `[Theory]` tests can cover it directly.
 
-## E. `Program.cs` wiring (inside `WithActors`)
+Optional overrides:
+- `Score` (shown in the lobby);
+- `Title` (lobby title; defaults to `Info.DisplayName`);
+- `OnCreated()` / `OnPlayerJoined(player)` (call `base` to keep the automatic `SettingUp` → `Running`).
 
-```csharp
-var {{game}}HubWriter = system.ActorOf(
-    Props.Create(() => new HubClientWriter<{{Game}}Hub>(
-        resolver.GetService<IHubContext<{{Game}}Hub>>(),
-        resolver.GetService<IPlayerService>())),
-    "{{Game}}HubWriter");
+Use `SendTo(player, method, payload)` for private information.
 
-// in the gameActors dictionary:
-{ "{{tag}}", Props.Create(() => new BoardCutter.Games.{{Game}}.GameActor({{game}}HubWriter)) },
-```
+## D. Client (`BoardCutter.Games.{{Game}}/client/`)
 
-And: `app.MapHub<{{Game}}Hub>("/{{game}}hub");`
+`index.ts`:
 
-## F. Frontend
-
-`src/entries/{{game}}.ts`
 ```ts
-import { mount } from 'svelte';
-import {{Game}} from '../{{Game}}/{{Game}}.svelte';
+import type { GameClient } from "$shared/games";
+import {{Game}}, { type {{Game}}State } from "./{{Game}}.svelte";
 
-export default mount({{Game}}, { target: document.getElementById('app')! });
+/** Picked up automatically by BoardCutter.Client (src/Shared/games.ts). */
+const client: GameClient<{{Game}}State> = {
+  tag: "{{tag}}", // must match {{Game}}Module.Info.Tag
+  component: {{Game}},
+};
+
+export default client;
 ```
 
-`vite.config.ts` → `rollupOptions.input`: `{{game}}: './src/entries/{{game}}.ts'`
+`{{Game}}.svelte`:
 
-`BoardCutter.Web/Pages/{{Game}}.cshtml`
-```cshtml
-@page
-@{
-    ViewData["Title"] = "{{Game}}";
-    ViewData["SvelteEntry"] = "{{game}}";
-}
-<div class="container">
-    <main role="main" class="pb-3">
-        <partial name="_SvelteApp" />
-    </main>
-</div>
-```
-
-`src/{{Game}}/{{Game}}.svelte` (skeleton)
 ```svelte
-<script lang="ts">
-  import { onMount } from "svelte";
-  import StatusBar from "../Shared/StatusBar.svelte";
-  import { createReactiveSignalRConnection, type ConnectionStatus } from "../Shared/signalr.js";
+<script lang="ts" module>
+  import type { GameStatus } from "$shared/games";
 
-  const conn = createReactiveSignalRConnection({ hubUrl: "/{{game}}hub", withCredentials: true, automaticReconnect: true });
-  let connectionStatus = $state<ConnectionStatus>("disconnected");
-  let gameId = $state("");
-  conn.onStatusChange((s) => (connectionStatus = s));
-
-  onMount(() => {
-    conn.on("SetPlayerGame", (msg: string) => { gameId = JSON.parse(msg).GameId; });
-    conn.on("PublicVisible", (msg: string) => { const state = JSON.parse(msg); /* update $state */ });
-    conn.on("ErrorMessage", (msg: string) => console.warn(msg));
-    conn.connect();
-    return () => conn.disconnect();
-  });
+  /** Mirrors {{Game}}State (camelCase). */
+  export interface {{Game}}State {
+    gameId: string;
+    status: GameStatus;
+    players: string[];
+    currentTurn: number;
+    winner: string | null;
+  }
 </script>
 
-<StatusBar {connectionStatus} />
-<button onclick={() => conn.invoke("StartNew")}>New game</button>
-```
-Check `StatusBar.svelte`'s actual props before using it.
+<script lang="ts">
+  import { GameStatus as Status, type GameComponentProps } from "$shared/games";
 
-## G. Tests
+  let { session, playerName, newGame }: GameComponentProps<{{Game}}State> = $props();
+
+  let state = $derived(session.state!); // GamePage only renders us once state exists
+  let mySeat = $derived(state.players.indexOf(playerName));
+  let myTurn = $derived(state.status === Status.Running && state.currentTurn === mySeat);
+
+  function play(cell: number) {
+    if (myTurn) session.send("play", { cell });
+  }
+</script>
+
+<div class="game">
+  {#if state.status === Status.SettingUp}
+    <p>Waiting for an opponent. Share this page's address to invite someone.</p>
+  {:else if state.status === Status.Complete}
+    <p>{state.winner ? `${state.winner} wins!` : "It's a draw."}</p>
+    {#if mySeat >= 0}<button onclick={newGame}>Play again</button>{/if}
+  {:else}
+    <p>{myTurn ? "Your turn" : `${state.players[state.currentTurn]}'s turn`}</p>
+  {/if}
+  <!-- board -->
+</div>
+
+<style>
+  /* Scoped styles only — no :global rules, they would leak into other games. */
+  .game {
+    text-align: center;
+  }
+</style>
+```
+
+`session` also provides:
+- `isPlayer`: `false` for spectators;
+- `connectionStatus`;
+- `on(method, cb)`: for extra server messages sent with `Broadcast` or `SendTo`.
+
+`GamePage` already shows errors, connection status and "game not found".
+
+## E. Tests (`BoardCutter.Games.{{Game}}.Tests/{{Game}}Tests.cs`)
 
 ```csharp
 using Akka.Actor;
-using Akka.TestKit.Xunit2;
 
 using BoardCutter.Core;
 using BoardCutter.Core.Actors;
+using BoardCutter.Games.Abstractions;
+using BoardCutter.Games.Testing;
 
 using static BoardCutter.Core.Tests.TestDataSetup;
 
 namespace BoardCutter.Games.{{Game}}.Tests;
 
 [Trait("Category", "UnitTests")]
-public class GameActorTests : TestKit
+public class {{Game}}ModuleContractTests : GameModuleContractTests<{{Game}}Module>
 {
-    private readonly TimeSpan _timeout = TimeSpan.FromMilliseconds(500);
+    protected override IEnumerable<string> CommandTypes => ["play"];
+}
+
+[Trait("Category", "UnitTests")]
+public class {{Game}}ActorTests : GameActorTestKit<{{Game}}Module>
+{
+    /// <summary>Creates a game with two players joined; returns (game, p1, p2) with probes drained.</summary>
+    private (IActorRef Game, Core.Players.Player P1, Core.Players.Player P2) StartGame(
+        Akka.TestKit.TestProbe writer, Akka.TestKit.TestProbe parent)
+    {
+        var game = CreateGame(writer, parent);
+        var p1 = GetTestPlayer("p1");
+        var p2 = GetTestPlayer("p2");
+        game.Tell(new GameManagerMessages.CreateGameSpecificRequest(p1, "g1"));
+        ExpectMsg<GameManagerNotifications.GameCreated>(Timeout);
+        game.Tell(new GameManagerMessages.JoinGameRequest(p2, "g1"));
+        ExpectMsg<GameHostMessages.JoinGameResult>(Timeout);
+        Drain(writer);
+        Drain(parent);
+        return (game, p1, p2);
+    }
 
     [Fact]
-    public void CreateGame_RepliesGameCreated_AndWritesToClient()
+    public void Move_OutOfTurn_IsRejected()
     {
         var writer = CreateTestProbe();
-        var player = GetTestPlayer("creator");
-        var game = Sys.ActorOf(Props.Create(() => new GameActor(writer)));
+        var (game, _, p2) = StartGame(writer, CreateTestProbe());
 
-        game.Tell(new GameManagerMessages.CreateGameSpecificRequest(player, "g1"), TestActor);
+        game.Tell(new GameHostMessages.GameCommand(p2, new {{Game}}Commands.Play(0)));
 
-        var created = ExpectMsg<GameManagerNotifications.GameCreated>(_timeout);
-        Assert.Equal("g1", created.Details.Id);
-        Assert.Equal(GameStatus.Running, created.Details.Status);
-        writer.ExpectMsg<HubWriterMessages.WriteClientObject>(_timeout);
+        var error = writer.ExpectMsg<HubWriterMessages.WriteClientObject>(Timeout);
+        Assert.Equal(GameClientMessages.GameError, error.Method);
     }
+
+    // Also: a valid move broadcasts a WriteGroupObject with the new state and sends GameUpdated
+    // to the parent; a finishing move ends with GameEnded (status Complete).
+}
+
+public class {{Game}}RulesTests
+{
+    // [Theory] + [InlineData] over the pure rule functions.
 }
 ```
 
-To assert on `Context.Parent` messages (`GameUpdated` / `GameEnded`), create the actor with a probe as its parent: `ActorOfAsTestActorRef<GameActor>(props, parentProbe)`. The existing `GameActorTests` uses this with `TestActor` as the parent.
+Check the exact member names on `HubWriterMessages.WriteClientObject` and `WriteGroupObject` in `BoardCutter.Core.Actors/HubWriter`. Then run `dotnet test build.proj`.

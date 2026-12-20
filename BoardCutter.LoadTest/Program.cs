@@ -1,12 +1,18 @@
 using System.Diagnostics;
 using System.Text.Json;
-using BoardCutter.Games.Twenty48;
+
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace BoardCutter.LoadTest;
 
+/// <summary>
+/// Plays many 2048 games at once through the generic game hub (/gamehub), the same way the
+/// browser client does: Create("2048"), then Send(gameId, "move", { direction }).
+/// </summary>
 public class Program
 {
+    private const string GameTag = "2048";
+    private static readonly string[] Directions = ["up", "down", "left", "right"];
     private static readonly Random Random = new();
 
     public static async Task Main(string[] args)
@@ -14,8 +20,7 @@ public class Program
         Console.WriteLine("BoardCutter 2048 Load Test Client");
         Console.WriteLine("=================================\n");
 
-        // Parse command line arguments
-        var serverUrl = args.Length > 0 ? args[0] : "http://localhost:5000";
+        var serverUrl = (args.Length > 0 ? args[0] : "http://localhost:5152").TrimEnd('/');
         var concurrentClients = args.Length > 1 ? int.Parse(args[1]) : 1;
         var movesPerGame = args.Length > 2 ? int.Parse(args[2]) : 100;
         var staggerDelayMs = args.Length > 3 ? int.Parse(args[3]) : 0;
@@ -29,9 +34,8 @@ public class Program
         var stats = new LoadTestStats();
         var stopwatch = Stopwatch.StartNew();
 
-        // Create and run multiple concurrent game clients with optional stagger
         var tasks = new List<Task>();
-        for (int i = 0; i < concurrentClients; i++)
+        for (var i = 0; i < concurrentClients; i++)
         {
             tasks.Add(RunGameClient(i, serverUrl, movesPerGame, stats));
             if (staggerDelayMs > 0 && i < concurrentClients - 1)
@@ -41,150 +45,91 @@ public class Program
         }
 
         await Task.WhenAll(tasks);
-
         stopwatch.Stop();
 
-        // Print statistics
+        var seconds = stopwatch.Elapsed.TotalSeconds;
         Console.WriteLine("\n=================================");
         Console.WriteLine("Load Test Results");
         Console.WriteLine("=================================");
-        Console.WriteLine($"Total Duration: {stopwatch.Elapsed.TotalSeconds:F2}s");
+        Console.WriteLine($"Total Duration: {seconds:F2}s");
         Console.WriteLine($"Games Created: {stats.GamesCreated}");
-        Console.WriteLine($"Total Moves: {stats.TotalMoves}");
+        Console.WriteLine($"Games Finished: {stats.GamesFinished}");
+        Console.WriteLine($"Moves Sent: {stats.TotalMoves}");
         Console.WriteLine($"Failed Moves: {stats.FailedMoves}");
+        Console.WriteLine($"State Updates Received: {stats.StateUpdates}");
         Console.WriteLine($"Disconnections: {stats.Disconnections}");
         Console.WriteLine($"Errors: {stats.Errors}");
-        Console.WriteLine($"Average Moves/sec: {stats.TotalMoves / stopwatch.Elapsed.TotalSeconds:F2}");
-        Console.WriteLine($"Success Rate: {(double)(stats.TotalMoves - stats.FailedMoves) / stats.TotalMoves * 100:F2}%");
+        Console.WriteLine($"Average Moves/sec: {stats.TotalMoves / seconds:F2}");
+        if (stats.TotalMoves > 0)
+        {
+            Console.WriteLine($"Success Rate: {(double)(stats.TotalMoves - stats.FailedMoves) / stats.TotalMoves * 100:F2}%");
+        }
     }
 
     private static async Task RunGameClient(int clientId, string serverUrl, int movesPerGame, LoadTestStats stats)
     {
         HubConnection? connection = null;
-        string? gameId = null;
-        var moveCount = 0;
+        var gameOver = false;
 
         try
         {
-            // Create a cookie container that will be shared between HTTP client and SignalR
-            var cookieContainer = new System.Net.CookieContainer();
-
-            // Make an initial HTTP request to get the BoardCutter authentication cookie
-            using var httpClient = new HttpClient(new HttpClientHandler { CookieContainer = cookieContainer });
-            try
+            // Any HTTP request issues the anonymous BoardCutter cookie; the hub requires it.
+            var cookies = new System.Net.CookieContainer();
+            using (var httpClient = new HttpClient(new HttpClientHandler { CookieContainer = cookies }))
             {
-                // Request the health endpoint to trigger the cookie middleware
                 var response = await httpClient.GetAsync($"{serverUrl}/health");
                 Console.WriteLine($"[Client {clientId}] Pre-auth request status: {response.StatusCode}");
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[Client {clientId}] Pre-auth request failed: {ex.Message} (continuing anyway)");
-            }
 
-            Console.WriteLine($"[Client {clientId}] Connecting to {serverUrl}/twenty48hub");
-
-            // Build the SignalR connection with the same cookie container
             connection = new HubConnectionBuilder()
-                .WithUrl($"{serverUrl}/twenty48hub", options =>
+                .WithUrl($"{serverUrl}/gamehub", options =>
                 {
-                    // Use the cookie container that already has the BoardCutter cookie
-                    options.Cookies = cookieContainer;
-                    options.HttpMessageHandlerFactory = _ => new HttpClientHandler
-                    {
-                        CookieContainer = cookieContainer
-                    };
+                    options.Cookies = cookies;
+                    options.HttpMessageHandlerFactory = _ => new HttpClientHandler { CookieContainer = cookies };
                 })
                 .WithAutomaticReconnect()
                 .Build();
 
-            // Handle server messages
-            connection.On<JsonElement>("SetPlayerGame", (gameData) =>
+            connection.On<JsonElement>("GameState", state =>
             {
-                try
+                Interlocked.Increment(ref stats.StateUpdates);
+
+                // GameStatus.Complete = 3
+                if (!gameOver && state.TryGetProperty("status", out var status) && status.GetInt32() == 3)
                 {
-                    gameId = gameData.GetProperty("gameId").GetString();
-                    Console.WriteLine($"[Client {clientId}] Game created: {gameId}");
-                    Interlocked.Increment(ref stats.GamesCreated);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[Client {clientId}] Error parsing SetPlayerGame: {ex.Message}");
+                    gameOver = true;
+                    Interlocked.Increment(ref stats.GamesFinished);
+                    Console.WriteLine($"[Client {clientId}] Game over! Final score: {state.GetProperty("score").GetInt32()}");
                 }
             });
 
-            connection.On<JsonElement>("PublicVisible", (gameData) =>
-            {
-                try
-                {
-                    var score = gameData.GetProperty("score").GetInt32();
-                    var status = gameData.GetProperty("status").GetInt32();
-
-                    // GameStatus: 0=SettingUp, 1=Running, 2=Complete
-                    if (status == 2) // Complete
-                    {
-                        Console.WriteLine($"[Client {clientId}] Game over! Final score: {score}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[Client {clientId}] Error parsing PublicVisible: {ex.Message}");
-                }
-            });
-
-            connection.On<string>("ErrorMessage", (error) =>
+            connection.On<string>("GameError", error =>
             {
                 Console.WriteLine($"[Client {clientId}] Server error: {error}");
                 Interlocked.Increment(ref stats.Errors);
             });
 
-            connection.On<string>("PlayerStatus", (status) =>
+            connection.Closed += error =>
             {
-                Console.WriteLine($"[Client {clientId}] Player status: {status}");
-            });
-
-            connection.Closed += async (error) =>
-            {
-                Console.WriteLine($"[Client {clientId}] Connection closed: {error?.Message ?? "Unknown"}");
+                Console.WriteLine($"[Client {clientId}] Connection closed: {error?.Message ?? "normally"}");
                 Interlocked.Increment(ref stats.Disconnections);
-                await Task.CompletedTask;
+                return Task.CompletedTask;
             };
 
-            // Connect to the hub
             await connection.StartAsync();
-            Console.WriteLine($"[Client {clientId}] Connected successfully");
 
-            // Wait a bit for connection to stabilize
-            await Task.Delay(500);
+            var gameId = await connection.InvokeAsync<string>("Create", GameTag);
+            Interlocked.Increment(ref stats.GamesCreated);
+            Console.WriteLine($"[Client {clientId}] Playing game {gameId}");
 
-            // Start a new game
-            await connection.InvokeAsync("StartNew");
-            Console.WriteLine($"[Client {clientId}] StartNew() called");
-
-            // Wait for game to be created
-            var waitCount = 0;
-            while (gameId == null && waitCount < 20)
+            var moveCount = 0;
+            for (; moveCount < movesPerGame && !gameOver; moveCount++)
             {
-                await Task.Delay(100);
-                waitCount++;
-            }
-
-            if (gameId == null)
-            {
-                Console.WriteLine($"[Client {clientId}] Failed to create game (timeout)");
-                return;
-            }
-
-            Console.WriteLine($"[Client {clientId}] Starting to play game {gameId}");
-
-            // Play the game with random moves
-            for (moveCount = 0; moveCount < movesPerGame; moveCount++)
-            {
-                var direction = (Direction)Random.Next(0, 4);
+                var direction = Directions[Random.Next(Directions.Length)];
 
                 try
                 {
-                    await connection.InvokeAsync("Move", gameId, direction);
+                    await connection.InvokeAsync("Send", gameId, "move", new { direction });
                     Interlocked.Increment(ref stats.TotalMoves);
 
                     // Small delay between moves to simulate realistic gameplay
@@ -216,8 +161,10 @@ public class Program
     private class LoadTestStats
     {
         public int GamesCreated;
+        public int GamesFinished;
         public int TotalMoves;
         public int FailedMoves;
+        public int StateUpdates;
         public int Disconnections;
         public int Errors;
     }
