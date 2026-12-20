@@ -2,13 +2,22 @@
 
 namespace BoardCutter.Core.Actors;
 
+/// <summary>
+/// Creates game actors (as children) from a game-tag → Props map, keeps the registry of running
+/// games, and pushes the game list to the lobby whenever a game reports a change.
+/// </summary>
 public class GameManager : ReceiveActor
 {
     private readonly Dictionary<string, Props> _gameActors;
     private readonly IActorRef? _lobbyHubWriter;
 
-    private readonly Dictionary<string, IActorRef> _gameActorList = [];
-    private readonly Dictionary<string, GameManagerNotifications.BaseGameNotification> _gameDataList = [];
+    private readonly Dictionary<string, RunningGame> _games = [];
+    private readonly Dictionary<IActorRef, string> _gameIdsByActor = [];
+
+    private sealed record RunningGame(IActorRef Actor, string Tag)
+    {
+        public GameManagerNotifications.BaseGameNotification? Details { get; set; }
+    }
 
     public GameManager(Dictionary<string, Props> gameActors, IActorRef? lobbyHubWriter = null)
     {
@@ -16,9 +25,10 @@ public class GameManager : ReceiveActor
         _lobbyHubWriter = lobbyHubWriter;
 
         // Game Notifications
-        Receive<GameManagerNotifications.GameCreated>(GameCreated);
-        Receive<GameManagerNotifications.GameUpdated>(UpdateGame);
-        ReceiveAsync<GameManagerNotifications.GameEnded>(EndGame);
+        Receive<GameManagerNotifications.GameCreated>(m => SetDetails(m.Details));
+        Receive<GameManagerNotifications.GameUpdated>(m => SetDetails(m.Details));
+        Receive<GameManagerNotifications.GameEnded>(EndGame);
+        Receive<Terminated>(GameTerminated);
 
         // Generic Game Messages
         Receive<GameManagerMessages.CreateGameRequest>(CreateGameRequest);
@@ -26,50 +36,57 @@ public class GameManager : ReceiveActor
         Receive<GameManagerMessages.GetGameRequest>(GetGame);
 
         // Lobby Requests
-        Receive<GameManagerMessages.GetGameList>(GetGameList);
+        Receive<GameManagerMessages.GetGameList>(_ => Sender.Tell(GameList()));
     }
+
+    /// <summary>
+    /// A game actor that throws is stopped rather than restarted: a restart would silently reset
+    /// the game to blank state. The Terminated watch then removes it from the registry.
+    /// </summary>
+    protected override SupervisorStrategy SupervisorStrategy() =>
+        new OneForOneStrategy(_ => Directive.Stop);
 
     private void GetGame(GameManagerMessages.GetGameRequest message)
     {
-        if (!_gameActorList.TryGetValue(message.GameId, out IActorRef? value))
+        if (!_games.TryGetValue(message.GameId, out var game))
         {
             Sender.Tell(new GameManagerMessages.GameNotFound(message.GameId));
             return;
         }
 
-        Sender.Tell(new GameManagerMessages.GetGameDetails(value));
+        Sender.Tell(new GameManagerMessages.GetGameDetails(game.Actor, game.Tag));
     }
 
-    private void GameCreated(GameManagerNotifications.GameCreated message)
+    private void SetDetails(GameManagerNotifications.BaseGameNotification details)
     {
-        _gameDataList[message.Details.Id] = message.Details;
+        if (!_games.TryGetValue(details.Id, out var game)) return;
+
+        game.Details = details;
         BroadcastGameListToLobby();
     }
 
-    private async Task EndGame(GameManagerNotifications.GameEnded message)
+    private void EndGame(GameManagerNotifications.GameEnded message)
     {
-        var id = message.Details.Id;
-        if (!_gameDataList.ContainsKey(id))
+        if (!_games.TryGetValue(message.Details.Id, out var game)) return;
+
+        // Messages the game sent before GameEnded (e.g. its final state) are already queued
+        // ahead of the stop, so clients still receive them.
+        Context.Stop(game.Actor);
+        Remove(message.Details.Id, game.Actor);
+    }
+
+    private void GameTerminated(Terminated message)
+    {
+        if (_gameIdsByActor.TryGetValue(message.ActorRef, out var gameId))
         {
-            return;
+            Remove(gameId, message.ActorRef);
         }
-
-        await _gameActorList[id].GracefulStop(TimeSpan.FromSeconds(10));
-        _gameActorList.Remove(id);
-        _gameDataList.Remove(id);
-        BroadcastGameListToLobby();
     }
 
-    private void GetGameList(GameManagerMessages.GetGameList message)
+    private void Remove(string gameId, IActorRef actor)
     {
-        var gameList = _gameDataList.Select(entry => entry.Value).ToArray();
-
-        Sender.Tell(gameList);
-    }
-
-    private void UpdateGame(GameManagerNotifications.GameUpdated message)
-    {
-        _gameDataList[message.Details.Id] = message.Details;
+        _games.Remove(gameId);
+        _gameIdsByActor.Remove(actor);
         BroadcastGameListToLobby();
     }
 
@@ -84,8 +101,10 @@ public class GameManager : ReceiveActor
         var gameId = Guid.NewGuid().ToString();
 
         var gameActor = Context.ActorOf(props, $"{Uri.EscapeDataString(message.GameTag)}-{gameId}");
+        Context.Watch(gameActor);
 
-        _gameActorList.Add(gameId, gameActor);
+        _games.Add(gameId, new RunningGame(gameActor, message.GameTag));
+        _gameIdsByActor.Add(gameActor, gameId);
 
         gameActor.Tell(new GameManagerMessages.CreateGameSpecificRequest(message.Player, gameId));
 
@@ -94,22 +113,24 @@ public class GameManager : ReceiveActor
 
     private void JoinGame(GameManagerMessages.JoinGameRequest message)
     {
-        if (!_gameActorList.TryGetValue(message.GameId, out IActorRef? gameActor))
+        if (!_games.TryGetValue(message.GameId, out var game))
         {
+            Sender.Tell(new GameManagerMessages.GameNotFound(message.GameId));
             return;
         }
 
-        gameActor.Tell(message);
+        // Forward so the game's reply goes to the original requester.
+        game.Actor.Forward(message);
     }
+
+    private GameManagerNotifications.BaseGameNotification[] GameList() =>
+        _games.Values.Select(g => g.Details).OfType<GameManagerNotifications.BaseGameNotification>().ToArray();
 
     private void BroadcastGameListToLobby()
     {
-        if (_lobbyHubWriter == null) return;
-
-        var gameList = _gameDataList.Select(entry => entry.Value).ToArray();
-        _lobbyHubWriter.Tell(new HubWriterMessages.WriteGroupObject(
+        _lobbyHubWriter?.Tell(new HubWriterMessages.WriteGroupObject(
             "GameLobby",
             "GameListUpdated",
-            gameList));
+            GameList()));
     }
 }

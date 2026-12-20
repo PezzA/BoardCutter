@@ -8,7 +8,7 @@ public class GameManagerMessages
 {
     public record GetGameRequest(string GameId);
 
-    public record GetGameDetails(IActorRef GameActor);
+    public record GetGameDetails(IActorRef GameActor, string Tag);
 
     /// <summary>Reply to <see cref="GetGameRequest"/> when no game has that ID.</summary>
     public record GameNotFound(string GameId);

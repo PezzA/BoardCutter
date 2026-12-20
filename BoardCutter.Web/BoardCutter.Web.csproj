@@ -16,8 +16,18 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BoardCutter.Core\BoardCutter.Core.csproj" />
-    <ProjectReference Include="..\BoardCutter.Games.Twenty48\BoardCutter.Games.Twenty48.csproj" />
+    <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
     <ProjectReference Include="..\BoardCutter.ServiceDefaults\BoardCutter.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <!--
+    Installed games: every BoardCutter.Games.* project (except the contract, test support and tests)
+    is built into this app's output, where GameModuleDiscovery finds its IGameModule.
+    Adding a game therefore needs no change here.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Games.*\BoardCutter.Games.*.csproj"
+                      Exclude="..\BoardCutter.Games.Abstractions\**;..\BoardCutter.Games.Testing\**;..\BoardCutter.Games.*.Tests\**" />
   </ItemGroup>
 
   <ItemGroup>

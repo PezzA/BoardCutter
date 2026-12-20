@@ -6,6 +6,7 @@ using Auth0.AspNetCore.Authentication;
 using BoardCutter.Core.Actors;
 using BoardCutter.Core.Actors.HubWriter;
 using BoardCutter.Core.Players;
+using BoardCutter.Games.Abstractions;
 using BoardCutter.Games.Twenty48;
 using BoardCutter.Web.Extensions;
 using BoardCutter.Web.Hubs;
@@ -43,6 +44,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddSingleton<IPlayerService, MemoryPlayerService>();
+builder.Services.AddGameModules();
 
 builder.Services.AddAkka("MyActorSystem", configurationBuilder => configurationBuilder
     .WithActors((system, registry, resolver) =>
@@ -63,13 +65,21 @@ builder.Services.AddAkka("MyActorSystem", configurationBuilder => configurationB
                         resolver.GetService<IPlayerService>())),
                 "LobbyHubWriter");
 
-        var gameActors = new Dictionary<string, Props>
-        {
-            {
-                "2048",
-                Props.Create(() =>  new GameActor(twenty48HubWriter, new RandomTilePlacer()))
-            }
-        };
+        var gameHubWriter =
+            system.ActorOf(
+                Props.Create(() =>
+                    new HubClientWriter<GameHub>(
+                        resolver.GetService<IHubContext<GameHub>>(),
+                        resolver.GetService<IPlayerService>())),
+                "GameHubWriter");
+
+        // Every discovered game module, keyed by tag.
+        var moduleContext = new GameModuleContext(gameHubWriter, resolver.GetService<IServiceProvider>());
+        var gameActors = resolver.GetService<GameModuleRegistry>().Modules
+            .ToDictionary(m => m.Info.Tag, m => m.CreateActor(moduleContext));
+
+        // Legacy 2048 wiring (Twenty48Hub); replaced by its module in Phase 3.
+        gameActors.TryAdd("2048", Props.Create(() => new GameActor(twenty48HubWriter, new RandomTilePlacer())));
 
         var gameManagerActor =
             system.ActorOf(
@@ -155,6 +165,7 @@ if (Directory.Exists(clientDistPath))
 
 app.MapHealthChecks("/health");
 
+app.MapHub<GameHub>("/gamehub");
 app.MapHub<Twenty48Hub>("/twenty48hub");
 app.MapHub<GameLobbyHub>("/gamelobbyhub");
 

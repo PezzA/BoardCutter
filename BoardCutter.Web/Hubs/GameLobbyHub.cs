@@ -1,7 +1,7 @@
 ﻿using Akka.Actor;
 using Akka.Hosting;
 using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
+using BoardCutter.Games.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -11,12 +11,12 @@ namespace BoardCutter.Web.Hubs
     public class GameLobbyHub : Hub
     {
         private readonly IActorRef _gameManagerActor;
-        private readonly IPlayerService _playerService;
+        private readonly GameModuleRegistry _modules;
 
-        public GameLobbyHub(IRequiredActor<GameManager> gameManagerActor, IPlayerService playerService)
+        public GameLobbyHub(IRequiredActor<GameManager> gameManagerActor, GameModuleRegistry modules)
         {
             _gameManagerActor = gameManagerActor.ActorRef;
-            _playerService = playerService;
+            _modules = modules;
         }
 
         public async Task JoinLobby()
@@ -37,32 +37,8 @@ namespace BoardCutter.Web.Hubs
             await SendGameList();
         }
 
-        public async Task CreateGame(string gameTag)
-        {
-            // Get player information from claims
-            var boardCutterId = Context.User?.FindFirst("BoardCutterId")?.Value;
-            var userName = Context.User?.Identity?.Name ?? $"Anonymous-{boardCutterId?[..8]}";
-
-            if (string.IsNullOrEmpty(boardCutterId))
-            {
-                await Clients.Caller.SendAsync("Error", "Unable to identify user");
-                return;
-            }
-
-            var player = await _playerService.AddOrUpdatePlayer(userName, Context.ConnectionId, true);
-
-            // Request game creation from GameManager
-            var result = await _gameManagerActor.Ask<GameManagerMessages.CreateGameResult>(
-                new GameManagerMessages.CreateGameRequest(player, gameTag), TimeSpan.FromSeconds(2));
-
-            if (!result.Success)
-            {
-                await Clients.Caller.SendAsync("Error", result.Error);
-                return;
-            }
-
-            // Game list will be updated automatically when GameCreated notification is received
-        }
+        /// <summary>The installed game types. Games are created through GameHub.Create.</summary>
+        public IReadOnlyList<GameInfo> GetGameTypes() => _modules.GameTypes;
 
         public async Task SendGameList()
         {

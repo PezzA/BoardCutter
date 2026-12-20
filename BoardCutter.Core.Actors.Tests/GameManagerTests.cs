@@ -77,19 +77,105 @@ public class GameManagerTests : TestKit
         Assert.Equal("missing", reply.GameId);
     }
 
+    private string CreateGame(IActorRef manager, Akka.TestKit.TestProbe gameProbe)
+    {
+        manager.Tell(new GameManagerMessages.CreateGameRequest(GetTestPlayer("p1"), "test"));
+        var gameId = ExpectMsg<GameManagerMessages.CreateGameResult>(_timeout).GameId!;
+        gameProbe.ExpectMsg<GameManagerMessages.CreateGameSpecificRequest>(_timeout);
+        return gameId;
+    }
+
+    private static GameManagerNotifications.BaseGameNotification Details(string id) =>
+        new(id, "Test", "test", GameStatus.Running, [GetTestPlayer("p1")], 0);
+
     [Fact]
     public void GameCreatedNotification_BroadcastsGameListToLobby()
     {
-        var (manager, _, lobbyProbe) = CreateManager();
-        var details = new GameManagerNotifications.BaseGameNotification(
-            "g1", "Test", "test", GameStatus.Running, [GetTestPlayer("p1")], 0);
+        var (manager, gameProbe, lobbyProbe) = CreateManager();
+        var gameId = CreateGame(manager, gameProbe);
 
-        manager.Tell(new GameManagerNotifications.GameCreated(details));
+        manager.Tell(new GameManagerNotifications.GameCreated(Details(gameId)));
 
         var write = lobbyProbe.ExpectMsg<HubWriterMessages.WriteGroupObject>(_timeout);
         Assert.Equal("GameLobby", write.GroupId);
         Assert.Equal("GameListUpdated", write.Message);
         var list = Assert.IsType<GameManagerNotifications.BaseGameNotification[]>(write.Payload);
-        Assert.Single(list);
+        Assert.Equal(gameId, Assert.Single(list).Id);
+    }
+
+    [Fact]
+    public void GetGame_ReturnsActorAndTag()
+    {
+        var (manager, gameProbe, _) = CreateManager();
+        var gameId = CreateGame(manager, gameProbe);
+
+        manager.Tell(new GameManagerMessages.GetGameRequest(gameId));
+
+        Assert.Equal("test", ExpectMsg<GameManagerMessages.GetGameDetails>(_timeout).Tag);
+    }
+
+    [Fact]
+    public void JoinGame_IsForwardedWithOriginalSender()
+    {
+        var (manager, gameProbe, _) = CreateManager();
+        var gameId = CreateGame(manager, gameProbe);
+
+        manager.Tell(new GameManagerMessages.JoinGameRequest(GetTestPlayer("p2"), gameId));
+
+        gameProbe.ExpectMsg<GameManagerMessages.JoinGameRequest>(_timeout);
+        Assert.Equal(TestActor, gameProbe.LastSender);
+    }
+
+    [Fact]
+    public void JoinGame_UnknownId_RepliesGameNotFound()
+    {
+        var (manager, _, _) = CreateManager();
+
+        manager.Tell(new GameManagerMessages.JoinGameRequest(GetTestPlayer("p2"), "missing"));
+
+        ExpectMsg<GameManagerMessages.GameNotFound>(_timeout);
+    }
+
+    [Fact]
+    public void GameEnded_RemovesGame()
+    {
+        var (manager, gameProbe, lobbyProbe) = CreateManager();
+        var gameId = CreateGame(manager, gameProbe);
+
+        manager.Tell(new GameManagerNotifications.GameEnded(Details(gameId)));
+
+        var write = lobbyProbe.ExpectMsg<HubWriterMessages.WriteGroupObject>(_timeout);
+        Assert.Empty(Assert.IsType<GameManagerNotifications.BaseGameNotification[]>(write.Payload));
+        manager.Tell(new GameManagerMessages.GetGameRequest(gameId));
+        ExpectMsg<GameManagerMessages.GameNotFound>(_timeout);
+    }
+
+    private class ThrowingGame : ReceiveActor
+    {
+        public ThrowingGame()
+        {
+            Receive<GameManagerMessages.CreateGameSpecificRequest>(_ => { });
+            Receive<string>(_ => throw new InvalidOperationException("boom"));
+        }
+    }
+
+    [Fact]
+    public void CrashedGame_IsStoppedAndRemoved_NotRestarted()
+    {
+        var lobbyProbe = CreateTestProbe();
+        var manager = Sys.ActorOf(Props.Create(() => new GameManager(
+            new Dictionary<string, Props> { { "boom", Props.Create<ThrowingGame>() } }, lobbyProbe)));
+        manager.Tell(new GameManagerMessages.CreateGameRequest(GetTestPlayer("p1"), "boom"));
+        var gameId = ExpectMsg<GameManagerMessages.CreateGameResult>(_timeout).GameId!;
+        manager.Tell(new GameManagerMessages.GetGameRequest(gameId));
+        var game = ExpectMsg<GameManagerMessages.GetGameDetails>(_timeout).GameActor;
+        Watch(game);
+
+        EventFilter.Exception<InvalidOperationException>().ExpectOne(() => game.Tell("crash"));
+
+        ExpectTerminated(game, _timeout);
+        lobbyProbe.ExpectMsg<HubWriterMessages.WriteGroupObject>(_timeout);
+        manager.Tell(new GameManagerMessages.GetGameRequest(gameId));
+        ExpectMsg<GameManagerMessages.GameNotFound>(_timeout);
     }
 }
