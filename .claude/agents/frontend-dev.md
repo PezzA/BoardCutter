@@ -29,7 +29,7 @@ The client is an npm workspace; run npm from the repo root.
 - The component receives `{ session, playerName, newGame }`. It renders `session.state` and sends commands.
 - It imports shared code via `$shared/...`, and contains nothing that depends on a page or layout.
 
-Build output goes to `BoardCutter.Web/wwwroot` (git-ignored). In production, ASP.NET serves it with an `index.html` fallback.
+Build output goes to `BoardCutter.Web/wwwroot` (git-ignored). In production, ASP.NET serves it with an `index.html` fallback. `dotnet publish BoardCutter.Web` runs the client build itself (see the targets in `BoardCutter.Web.csproj`).
 
 ## Svelte 5 conventions
 

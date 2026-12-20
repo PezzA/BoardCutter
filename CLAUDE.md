@@ -30,7 +30,7 @@ dotnet test build.proj --filter "FullyQualifiedName~ShuntTests"   # single class
 # Frontend (npm workspaces: run from the repo root)
 npm install
 npm run check    # svelte-check + tsc (includes BoardCutter.Games.*/client)
-npm run build    # outputs to BoardCutter.Web/wwwroot (git-ignored)
+npm run build    # outputs to BoardCutter.Web/wwwroot (git-ignored); dotnet publish runs this itself
 
 # Production-like local run: builds the client, runs Web with the "testprod" profile (port 5252)
 test-prod.bat
@@ -49,7 +49,7 @@ Build settings are shared:
 - `Directory.Build.props` holds the target framework, nullable, implicit usings and the test packages for `*.Tests` projects.
 - `Directory.Packages.props` holds every NuGet version, using central package management, so `PackageReference`s have no `Version`.
 
-CI (`azure-pipelines-1.yml`) runs `npm ci && npm run build`, then `dotnet test build.proj`, then publishes `BoardCutter.Web` to an Azure Web App.
+CI (`azure-pipelines-1.yml`) runs `dotnet test build.proj`, then publishes `BoardCutter.Web` to an Azure Web App. That Azure deployment no longer exists and is being replaced.
 
 ## Architecture
 
@@ -97,6 +97,8 @@ Message conventions: requests go in `*Messages.cs` and lifecycle notifications i
 - Game UIs are found with `import.meta.glob("BoardCutter.Games.*/client/index.ts")`. Each exports `{ tag, component }`, and the component receives `{ session, playerName, newGame }`. Shared client code is imported as `$shared/...`.
 - **Development:** open Vite (5173). It proxies `/gamehub`, `/gamelobbyhub`, `/api`, `/login`, `/logout`, `/callback` and `/health` to the backend at `BACKEND_URL` (Aspire sets this; otherwise it is `http://localhost:5152`).
 - **Production:** `npm run build` writes to `BoardCutter.Web/wwwroot`. ASP.NET serves it with `UseStaticFiles` and `MapFallbackToFile("index.html")`.
+  - `dotnet publish BoardCutter.Web` runs `npm ci` (if `node_modules` is missing) and `npm run build` first, skipping the build when no client file changed. Publishing therefore needs Node; opt out with `-p:SkipClientBuild=true`.
+  - `dotnet build`, `dotnet run` and `dotnet test` never run npm.
 - API (minimal endpoints in `Extensions/EndpointExtensions.cs`):
   - `GET /api/me` returns `{ name, isAnonymous }`;
   - `GET /api/games` lists the installed game types;
