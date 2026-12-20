@@ -11,7 +11,7 @@ steps:
 - task: UseDotNet@2
   inputs:
     packageType: 'sdk'
-    version: '9.0.x'
+    useGlobalJson: true
     installationPath: $(Agent.ToolsDirectory)/dotnet
 
 # npm workspaces: one install at the repo root covers BoardCutter.Client and every game's client folder.

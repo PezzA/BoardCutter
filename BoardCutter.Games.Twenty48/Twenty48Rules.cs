@@ -1,6 +1,3 @@
-using BoardCutter.Core;
-using BoardCutter.Core.Exceptions;
-
 namespace BoardCutter.Games.Twenty48;
 
 /// <summary>

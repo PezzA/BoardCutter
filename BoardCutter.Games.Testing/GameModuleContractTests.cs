@@ -3,10 +3,9 @@ using System.Text.RegularExpressions;
 
 using Akka.Actor;
 
-using BoardCutter.Core.Actors;
 using BoardCutter.Games.Abstractions;
 
-using static BoardCutter.Core.Tests.TestDataSetup;
+using static BoardCutter.Games.Testing.TestDataSetup;
 
 namespace BoardCutter.Games.Testing;
 

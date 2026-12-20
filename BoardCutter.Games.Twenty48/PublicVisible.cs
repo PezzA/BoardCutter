@@ -1,4 +1,5 @@
-﻿using BoardCutter.Core;
+
+using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Games.Twenty48
 {

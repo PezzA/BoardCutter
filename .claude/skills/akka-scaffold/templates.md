@@ -13,19 +13,32 @@ The examples are for a turn-based multiplayer game. For a single-player game, se
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
-    <PropertyGroup>
-        <TargetFramework>net9.0</TargetFramework>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
-    </PropertyGroup>
 
-    <ItemGroup>
-      <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
-    </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
+  </ItemGroup>
+
 </Project>
 ```
 
-`BoardCutter.Games.{{Game}}.Tests/BoardCutter.Games.{{Game}}.Tests.csproj`: copy `BoardCutter.Games.Twenty48.Tests.csproj` and change only the game `ProjectReference`. Keep the reference to `BoardCutter.Games.Testing`, which brings in Akka.TestKit and `TestDataSetup`.
+`BoardCutter.Games.{{Game}}.Tests/BoardCutter.Games.{{Game}}.Tests.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Games.Testing\BoardCutter.Games.Testing.csproj" />
+    <ProjectReference Include="..\BoardCutter.Games.{{Game}}\BoardCutter.Games.{{Game}}.csproj" />
+  </ItemGroup>
+
+</Project>
+```
+
+Settings and versions come from the repo's shared files:
+- `Directory.Build.props` sets the target framework and nullable, and gives every `*.Tests` project xUnit and the test runner.
+- `Directory.Packages.props` holds every package version. A `PackageReference` never has a `Version` attribute.
+
+`BoardCutter.Games.Testing` brings in Akka.TestKit, the contract tests and `TestDataSetup`.
 
 ## B. Module (`{{Game}}Module.cs`)
 
@@ -84,8 +97,6 @@ public class {{Game}}Module : IGameModule
 ```csharp
 using Akka.Actor;
 
-using BoardCutter.Core;
-using BoardCutter.Core.Players;
 using BoardCutter.Games.Abstractions;
 
 namespace BoardCutter.Games.{{Game}};
@@ -223,12 +234,10 @@ export default client;
 ```csharp
 using Akka.Actor;
 
-using BoardCutter.Core;
-using BoardCutter.Core.Actors;
 using BoardCutter.Games.Abstractions;
 using BoardCutter.Games.Testing;
 
-using static BoardCutter.Core.Tests.TestDataSetup;
+using static BoardCutter.Games.Testing.TestDataSetup;
 
 namespace BoardCutter.Games.{{Game}}.Tests;
 
@@ -242,7 +251,7 @@ public class {{Game}}ModuleContractTests : GameModuleContractTests<{{Game}}Modul
 public class {{Game}}ActorTests : GameActorTestKit<{{Game}}Module>
 {
     /// <summary>Creates a game with two players joined; returns (game, p1, p2) with probes drained.</summary>
-    private (IActorRef Game, Core.Players.Player P1, Core.Players.Player P2) StartGame(
+    private (IActorRef Game, Player P1, Player P2) StartGame(
         Akka.TestKit.TestProbe writer, Akka.TestKit.TestProbe parent)
     {
         var game = CreateGame(writer, parent);
@@ -279,4 +288,4 @@ public class {{Game}}RulesTests
 }
 ```
 
-`HubWriterMessages.WriteGroupObject(GroupId, Message, Payload)` and `WriteClientObject(Player, Message, Payload)` are defined in `BoardCutter.Core.Actors/HubWriterActorMessages.cs`. Run `dotnet test build.proj`.
+`HubWriterMessages.WriteGroupObject(GroupId, Message, Payload)` and `WriteClientObject(Player, Message, Payload)` are defined in `BoardCutter.Games.Abstractions/HubWriterMessages.cs`. Run `dotnet test build.proj`.

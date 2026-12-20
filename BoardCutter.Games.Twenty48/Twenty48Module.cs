@@ -22,7 +22,7 @@ public class Twenty48Module : IGameModule
     {
         var info = Info;
         // CreateTilePlacer runs per actor instance, so games never share a (non-thread-safe) Random.
-        return Props.Create(() => new GameActor(context.ClientWriter, info, CreateTilePlacer(context.Services)));
+        return Props.Create(() => new Twenty48Actor(context.ClientWriter, info, CreateTilePlacer(context.Services)));
     }
 
     /// <summary>Tests can supply a deterministic <see cref="ITilePlacer"/> through the service provider.</summary>

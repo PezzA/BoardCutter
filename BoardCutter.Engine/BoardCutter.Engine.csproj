@@ -1,0 +1,8 @@
+<!-- Server-side game engine: GameManager, module discovery, players. Akka only; no ASP.NET Core. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

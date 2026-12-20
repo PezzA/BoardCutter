@@ -1,7 +1,8 @@
-﻿using Akka.Actor;
+using Akka.Actor;
 using Akka.Hosting;
 
-using BoardCutter.Core.Actors;
+using BoardCutter.Engine;
+using BoardCutter.Games.Abstractions;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
