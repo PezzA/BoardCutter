@@ -266,7 +266,7 @@ public class {{Game}}ActorTests : GameActorTestKit<{{Game}}Module>
         game.Tell(new GameHostMessages.GameCommand(p2, new {{Game}}Commands.Play(0)));
 
         var error = writer.ExpectMsg<HubWriterMessages.WriteClientObject>(Timeout);
-        Assert.Equal(GameClientMessages.GameError, error.Method);
+        Assert.Equal(GameClientMessages.GameError, error.Message);
     }
 
     // Also: a valid move broadcasts a WriteGroupObject with the new state and sends GameUpdated
@@ -279,4 +279,4 @@ public class {{Game}}RulesTests
 }
 ```
 
-Check the exact member names on `HubWriterMessages.WriteClientObject` and `WriteGroupObject` in `BoardCutter.Core.Actors/HubWriter`. Then run `dotnet test build.proj`.
+`HubWriterMessages.WriteGroupObject(GroupId, Message, Payload)` and `WriteClientObject(Player, Message, Payload)` are defined in `BoardCutter.Core.Actors/HubWriterActorMessages.cs`. Run `dotnet test build.proj`.
