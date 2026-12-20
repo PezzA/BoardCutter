@@ -52,7 +52,14 @@ namespace BoardCutter.Web.Hubs
             var player = await _playerService.AddOrUpdatePlayer(userName, Context.ConnectionId, true);
 
             // Request game creation from GameManager
-            _gameManagerActor.Tell(new GameManagerMessages.CreateGameRequest(player, gameTag));
+            var result = await _gameManagerActor.Ask<GameManagerMessages.CreateGameResult>(
+                new GameManagerMessages.CreateGameRequest(player, gameTag), TimeSpan.FromSeconds(2));
+
+            if (!result.Success)
+            {
+                await Clients.Caller.SendAsync("Error", result.Error);
+                return;
+            }
 
             // Game list will be updated automatically when GameCreated notification is received
         }

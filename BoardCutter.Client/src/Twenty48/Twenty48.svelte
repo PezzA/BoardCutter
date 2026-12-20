@@ -10,17 +10,26 @@
 
   // TypeScript interfaces for game state
   interface Point {
-    X: number;
-    Y: number;
+    x: number;
+    y: number;
   }
 
   interface Cell {
-    Id: number;
-    Value: number;
-    Point: Point;
-    New: boolean;
-    Merged: boolean;
-    Destroy: boolean;
+    id: number;
+    value: number;
+    point: Point;
+    new: boolean;
+    merged: boolean;
+    destroy: boolean;
+  }
+
+  // Mirrors the C# PublicVisible record (camelCase via SignalR's JSON protocol)
+  interface PublicVisible {
+    gameId: string;
+    score: number;
+    status: number;
+    gridSize: number;
+    cells: Cell[];
   }
 
   // SignalR connection
@@ -85,34 +94,31 @@
   async function connectToSignalR(): Promise<void> {
     try {
       // Set up event handlers
-      signalRConnection.on("SetPlayerGame", (message: any) => {
-        try {
-          const data =
-            typeof message === "string" ? JSON.parse(message) : message;
-          if (data && data.GameId) {
-            const url = new URL(window.location.href);
-            url.searchParams.set("gameid", data.GameId);
-            history.pushState(null, "", url.toString());
-          }
-        } catch (err) {
-          console.error("Failed to handle SetPlayerGame:", err);
+      signalRConnection.on("SetPlayerGame", (data: PublicVisible) => {
+        if (data?.gameId) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("gameid", data.gameId);
+          history.pushState(null, "", url.toString());
         }
       });
 
-      signalRConnection.on("PublicVisible", (message: any) => {
-        try {
-          const data = JSON.parse(message);
-          cells = data.Cells || [];
-          score = data.Score || 0;
-          status = data.Status || 0;
-          gameId = data.GameId || "";
+      signalRConnection.on("PublicVisible", (data: PublicVisible) => {
+        cells = data.cells || [];
+        score = data.score || 0;
+        status = data.status || 0;
+        gameId = data.gameId || "";
+      });
 
-          if (data.Status === 3) {
-            console.log("Game Over");
-          }
-        } catch (err) {
-          console.error("Failed to handle PublicVisible:", err);
-        }
+      // The game in the URL no longer exists (e.g. the server restarted): start a fresh one.
+      signalRConnection.on("GameNotFound", async () => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("gameid");
+        history.replaceState(null, "", url.toString());
+        await startNewGame();
+      });
+
+      signalRConnection.on("ErrorMessage", (message: string) => {
+        console.warn("Server error:", message);
       });
 
       signalRConnection.on("PlayerStatus", async (message: any) => {
@@ -278,22 +284,22 @@
         {/each}
 
         <!-- Active game cells (reactive) -->
-        {#each cells.filter((c) => !c.Destroy) as cell (cell.Id)}
+        {#each cells.filter((c) => !c.destroy) as cell (cell.id)}
           <div
-            class="cell cell-{cell.Value}"
-            class:new-cell={cell.New && !cell.Merged}
-            class:merged-cell={cell.Merged}
+            class="cell cell-{cell.value}"
+            class:new-cell={cell.new && !cell.merged}
+            class:merged-cell={cell.merged}
             style="
-              left: {toPixels(cell.Point.X)}px;
-              top: {toPixels(cell.Point.Y)}px;
+              left: {toPixels(cell.point.x)}px;
+              top: {toPixels(cell.point.y)}px;
               width: {cellWidth}px;
               height: {cellWidth}px;
-              z-index: {cell.Id};
+              z-index: {cell.id};
             "
             in:popIn={{ delay: 100 }}
             out:fade={{ duration: 50 }}
           >
-            {cell.Value}
+            {cell.value}
           </div>
         {/each}
       </div>

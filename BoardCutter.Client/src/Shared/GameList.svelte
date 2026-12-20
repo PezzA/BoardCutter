@@ -28,19 +28,8 @@
   async function connectToGameLobbyHub(): Promise<void> {
     try {
       // Set up event handlers before connecting
-      signalRConnection.on("GameListUpdated", (gameList: any[] | string) => {
-        console.log("Received game list update:", gameList);
-        // Handle both array (direct call) and string (broadcast) formats
-        if (typeof gameList === "string") {
-          try {
-            games = JSON.parse(gameList) || [];
-          } catch (err) {
-            console.error("Failed to parse game list:", err);
-            games = [];
-          }
-        } else {
-          games = gameList || [];
-        }
+      signalRConnection.on("GameListUpdated", (gameList: any[]) => {
+        games = gameList || [];
         loading = false;
       });
 
@@ -78,17 +67,10 @@
     await requestGameList();
   }
 
-  async function joinGame(gameId: string): Promise<void> {
-    if (signalRConnection.connection && connectionStatus === "connected") {
-      try {
-        await signalRConnection.invoke("JoinGame", gameId);
-        console.log("Joined game:", gameId);
-        // Navigate to game or handle join response
-      } catch (err) {
-        error = `Failed to join game: ${err}`;
-        console.error("Failed to join game:", err);
-      }
-    }
+  // GameLobbyHub has no JoinGame method yet; joining arrives with the generic GameHub.
+  // Until then, open the game page directly (only 2048 exists today).
+  function joinGame(gameId: string): void {
+    window.location.href = `/Twenty48?gameid=${encodeURIComponent(gameId)}`;
   }
 
   onMount(() => {

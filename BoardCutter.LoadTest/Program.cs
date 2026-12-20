@@ -99,12 +99,11 @@ public class Program
                 .Build();
 
             // Handle server messages
-            connection.On<string>("SetPlayerGame", (data) =>
+            connection.On<JsonElement>("SetPlayerGame", (gameData) =>
             {
                 try
                 {
-                    var gameData = JsonSerializer.Deserialize<JsonElement>(data);
-                    gameId = gameData.GetProperty("GameId").GetString(); // PascalCase from Newtonsoft.Json
+                    gameId = gameData.GetProperty("gameId").GetString();
                     Console.WriteLine($"[Client {clientId}] Game created: {gameId}");
                     Interlocked.Increment(ref stats.GamesCreated);
                 }
@@ -114,13 +113,12 @@ public class Program
                 }
             });
 
-            connection.On<string>("PublicVisible", (data) =>
+            connection.On<JsonElement>("PublicVisible", (gameData) =>
             {
                 try
                 {
-                    var gameData = JsonSerializer.Deserialize<JsonElement>(data);
-                    var score = gameData.GetProperty("Score").GetInt32(); // PascalCase
-                    var status = gameData.GetProperty("Status").GetInt32(); // PascalCase
+                    var score = gameData.GetProperty("score").GetInt32();
+                    var status = gameData.GetProperty("status").GetInt32();
 
                     // GameStatus: 0=SettingUp, 1=Running, 2=Complete
                     if (status == 2) // Complete

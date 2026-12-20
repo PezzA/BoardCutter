@@ -25,10 +25,10 @@ namespace BoardCutter.Games.Twenty48
             var player = await playerService.AddOrUpdatePlayer(loggedInUserName, Context.ConnectionId, true);
 
             if (await _gameManagerActor.Ask(new GameManagerMessages.GetGameRequest(gameId),
-                    TimeSpan.FromMilliseconds(100)) is not
+                    TimeSpan.FromSeconds(2)) is not
                 GameManagerMessages.GetGameDetails gameActorResp)
             {
-                await Clients.Caller.SendAsync("Could not find requested game");
+                await Clients.Caller.SendAsync("GameNotFound", gameId);
                 return new GetBasicDetailsResult(false, new Player(string.Empty, string.Empty, string.Empty), null);
             }
 
@@ -62,6 +62,11 @@ namespace BoardCutter.Games.Twenty48
 
             var requestDetails = await GetBasicDetails(gameId);
 
+            if (requestDetails is not { Success: true, GameActor: not null })
+            {
+                return;
+            }
+
             requestDetails.GameActor.Tell(new GameMessages.BroadcastRequest(requestDetails.Player));
         }
 
@@ -82,7 +87,13 @@ namespace BoardCutter.Games.Twenty48
                 return;
             }
 
-            _gameManagerActor.Tell(new GameManagerMessages.CreateGameRequest(player, "2048"));
+            var result = await _gameManagerActor.Ask<GameManagerMessages.CreateGameResult>(
+                new GameManagerMessages.CreateGameRequest(player, "2048"), TimeSpan.FromSeconds(2));
+
+            if (!result.Success)
+            {
+                await Clients.Caller.SendAsync(Server2048Messages.ErrorMessage, result.Error);
+            }
         }
 
         /// <summary>

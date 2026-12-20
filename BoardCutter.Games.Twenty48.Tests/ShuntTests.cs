@@ -34,7 +34,7 @@ public class ShuntTests
                 { 
                     {1, new NumberCell(1, 2, new Point2D(0, 0), false, true,false)},
                     {2, new NumberCell(2, 2, new Point2D(0, 0), false, true,false)},
-                    {3, new NumberCell(3, 4, new Point2D(0, 0), true, false,false)}
+                    {3, new NumberCell(3, 4, new Point2D(0, 0), true, false, true)}
                 },
                 true,
                 4
@@ -43,7 +43,7 @@ public class ShuntTests
         ];
     }
 
-    [Theory(Skip = "ShuntRight is not implemented yet")]
+    [Theory]
     [MemberData(nameof(GetShuntCellUpData))]
     public void CellShuntUp_Succeed(
         Dictionary<int, NumberCell> inputGrid,
@@ -90,7 +90,7 @@ public class ShuntTests
                 { 
                     {1, new NumberCell(1, 2, new Point2D(0, 3), false, true,false)},
                     {2, new NumberCell(2, 2,new Point2D( 0, 3), false, true,false)},
-                    {3, new NumberCell(3, 4,new Point2D( 0, 3), true, false,false)}
+                    {3, new NumberCell(3, 4,new Point2D( 0, 3), true, false, true)}
                 },
                 true,
                 4
@@ -99,7 +99,7 @@ public class ShuntTests
         ];
     }
 
-    [Theory(Skip = "ShuntRight is not implemented yet")]
+    [Theory]
     [MemberData(nameof(GetShuntCellDownData))]
     public void CellShuntDown_Succeed(
         Dictionary<int, NumberCell> inputGrid,
@@ -146,7 +146,7 @@ public class ShuntTests
                 { 
                     {1, new NumberCell(1, 2, new Point2D(0, 0), false, true,false)},
                     {2, new NumberCell(2, 2, new Point2D(0, 0), false, true,false)},
-                    {3, new NumberCell(3, 4, new Point2D(0, 0), true, false,false)}
+                    {3, new NumberCell(3, 4, new Point2D(0, 0), true, false, true)}
                 },
                 true,
                 4
@@ -155,7 +155,7 @@ public class ShuntTests
         ];
     }
 
-    [Theory(Skip = "ShuntRight is not implemented yet")]
+    [Theory]
     [MemberData(nameof(GetShuntCellLeftData))]
     public void CellShuntLeft_Succeed(
         Dictionary<int, NumberCell> inputGrid,
@@ -202,7 +202,7 @@ public class ShuntTests
                 { 
                     {1, new NumberCell(1, 2, new Point2D(3, 0), false, true,false)},
                     {2, new NumberCell(2, 2, new Point2D(3, 0), false, true,false)},
-                    {3, new NumberCell(3, 4, new Point2D(3, 0), true, false,false)}
+                    {3, new NumberCell(3, 4, new Point2D(3, 0), true, false, true)}
                 },
                 true,
                 4
@@ -211,7 +211,7 @@ public class ShuntTests
         ];
     }
 
-    [Theory(Skip = "ShuntRight is not implemented yet")]
+    [Theory]
     [MemberData(nameof(GetShuntCellRightData))]
     public void CellShuntRight_Succeed(
         Dictionary<int, NumberCell> inputGrid,
@@ -264,7 +264,7 @@ public class ShuntTests
                 { 
                     {1, new NumberCell(1, 2, new Point2D(3, 0), false, true,false)},
                     {2, new NumberCell(2, 2, new Point2D(3, 0), false, true,false)},
-                    {3, new NumberCell(3, 4, new Point2D(3, 0), true, false,false)}
+                    {3, new NumberCell(3, 4, new Point2D(3, 0), true, false, true)}
                 },
                 true,
                 4
@@ -273,7 +273,7 @@ public class ShuntTests
         ];
     }
 
-    [Theory(Skip = "ShuntRight is not implemented yet")]
+    [Theory]
     [MemberData(nameof(GetShuntCellData))]
     public void CellShunt_Succeeds(
         int cellId,

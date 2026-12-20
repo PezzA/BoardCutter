@@ -33,6 +33,7 @@ public class GameManager : ReceiveActor
     {
         if (!_gameActorList.TryGetValue(message.GameId, out IActorRef? value))
         {
+            Sender.Tell(new GameManagerMessages.GameNotFound(message.GameId));
             return;
         }
 
@@ -74,14 +75,21 @@ public class GameManager : ReceiveActor
 
     private void CreateGameRequest(GameManagerMessages.CreateGameRequest message)
     {
+        if (!_gameActors.TryGetValue(message.GameTag, out Props? props))
+        {
+            Sender.Tell(new GameManagerMessages.CreateGameResult(false, null, $"Unknown game type '{message.GameTag}'"));
+            return;
+        }
+
         var gameId = Guid.NewGuid().ToString();
 
-        var gameActor = Context.ActorOf(_gameActors[message.GameTag], $"{message.GameTag}-{gameId}");
+        var gameActor = Context.ActorOf(props, $"{Uri.EscapeDataString(message.GameTag)}-{gameId}");
 
         _gameActorList.Add(gameId, gameActor);
-        
+
         gameActor.Tell(new GameManagerMessages.CreateGameSpecificRequest(message.Player, gameId));
 
+        Sender.Tell(new GameManagerMessages.CreateGameResult(true, gameId, null));
     }
 
     private void JoinGame(GameManagerMessages.JoinGameRequest message)

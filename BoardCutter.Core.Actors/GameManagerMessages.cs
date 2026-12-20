@@ -10,7 +10,13 @@ public class GameManagerMessages
 
     public record GetGameDetails(IActorRef GameActor);
 
+    /// <summary>Reply to <see cref="GetGameRequest"/> when no game has that ID.</summary>
+    public record GameNotFound(string GameId);
+
     public record CreateGameRequest(Player Player, string GameTag);
+
+    /// <summary>Reply to <see cref="CreateGameRequest"/>. GameId is set on success, Error otherwise.</summary>
+    public record CreateGameResult(bool Success, string? GameId, string? Error);
 
     public record CreateGameSpecificRequest(Player Player, string GameId);
 
