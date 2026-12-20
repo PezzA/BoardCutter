@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 BoardCutter is a multiplayer turn-based game server:
-- Backend: ASP.NET Core (.NET 9), SignalR and Akka.NET actors.
+- Backend: ASP.NET Core (.NET 10, SDK pinned in `global.json`), SignalR and Akka.NET actors.
 - Frontend: a Svelte 5 + Vite single-page app.
 - Development orchestration: .NET Aspire.
 

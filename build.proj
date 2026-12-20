@@ -7,7 +7,7 @@
 
   BoardCutter.sln is kept for IDEs; adding a new project to it is optional.
 -->
-<Project Sdk="Microsoft.Build.Traversal/4.1.0">
+<Project Sdk="Microsoft.Build.Traversal">
   <ItemGroup>
     <ProjectReference Include="BoardCutter.*\*.csproj" />
   </ItemGroup>
