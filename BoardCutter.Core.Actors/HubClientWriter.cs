@@ -4,10 +4,12 @@ using BoardCutter.Core.Players;
 
 using Microsoft.AspNetCore.SignalR;
 
-using Newtonsoft.Json;
-
 namespace BoardCutter.Core.Actors.HubWriter;
 
+/// <summary>
+/// Bridges actors to SignalR clients. Payloads are sent as objects and serialized by SignalR's
+/// JSON protocol (System.Text.Json, camelCase), the same as direct hub replies.
+/// </summary>
 public class HubClientWriter<T> : ReceiveActor where T : Hub
 {
     private readonly IHubContext<T> _hubContext;
@@ -35,13 +37,13 @@ public class HubClientWriter<T> : ReceiveActor where T : Hub
         }
 
         await _hubContext.Clients.Client(player.ConnectionId)
-            .SendAsync(message.Message, JsonConvert.SerializeObject(message.Payload));
+            .SendAsync(message.Message, message.Payload);
     }
 
     private async Task GroupWriteObject(HubWriterMessages.WriteGroupObject message)
     {
         await _hubContext.Clients.Group(message.GroupId)
-            .SendAsync(message.Message, JsonConvert.SerializeObject(message.Payload));
+            .SendAsync(message.Message, message.Payload);
     }
 
     private async Task AllWrite(HubWriterMessages.WriteAll message)
@@ -50,11 +52,6 @@ public class HubClientWriter<T> : ReceiveActor where T : Hub
     }
 
     private async Task ClientWrite(HubWriterMessages.WriteClient message)
-    {
-        await _hubContext.Clients.Client(message.ConnectionId).SendAsync(message.Message, message.Payload);
-    }
-    
-    private async Task ClientWriteObject(HubWriterMessages.WriteClient message)
     {
         await _hubContext.Clients.Client(message.ConnectionId).SendAsync(message.Message, message.Payload);
     }

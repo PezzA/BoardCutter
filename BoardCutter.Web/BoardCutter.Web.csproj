@@ -5,31 +5,28 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>aspnet-BoardCutter.Web-addd19f1-9802-4987-aad9-ebbf39386441</UserSecretsId>
-    <SpaRoot>..\BoardCutter.Client\</SpaRoot>
-    <DefaultItemExcludes>$(DefaultItemExcludes);$(SpaRoot)node_modules\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Akka.Hosting" Version="1.5.42" />
     <PackageReference Include="Auth0.AspNetCore.Authentication" Version="1.4.1" />
-    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\BoardCutter.Core\BoardCutter.Core.csproj" />
-    <ProjectReference Include="..\BoardCutter.Games.Twenty48\BoardCutter.Games.Twenty48.csproj" />
+    <ProjectReference Include="..\BoardCutter.Games.Abstractions\BoardCutter.Games.Abstractions.csproj" />
     <ProjectReference Include="..\BoardCutter.ServiceDefaults\BoardCutter.ServiceDefaults.csproj" />
   </ItemGroup>
 
+  <!--
+    Installed games: every BoardCutter.Games.* project (except the contract, test support and tests)
+    is built into this app's output, where GameModuleDiscovery finds its IGameModule.
+    Adding a game therefore needs no change here.
+  -->
   <ItemGroup>
-    <_ContentIncludedByDefault Remove="Areas\Identity\Pages\_ViewStart.cshtml" />
-    <_ContentIncludedByDefault Remove="boardcutter-client\package-lock.json" />
-    <_ContentIncludedByDefault Remove="boardcutter-client\package.json" />
-    <_ContentIncludedByDefault Remove="boardcutter-client\tsconfig.app.json" />
-    <_ContentIncludedByDefault Remove="boardcutter-client\tsconfig.json" />
-    <_ContentIncludedByDefault Remove="boardcutter-client\tsconfig.node.json" />
-    <_ContentIncludedByDefault Remove="clientapp\src\tsconfig.json" />
-    <_ContentIncludedByDefault Remove="wwwroot\dist\assets\main.css" />
-    <_ContentIncludedByDefault Remove="wwwroot\dist\assets\main.js" />
-    <_ContentIncludedByDefault Remove="wwwroot\dist\vite.svg" />
+    <ProjectReference Include="..\BoardCutter.Games.*\BoardCutter.Games.*.csproj"
+                      Exclude="..\BoardCutter.Games.Abstractions\**;..\BoardCutter.Games.Testing\**;..\BoardCutter.Games.*.Tests\**" />
   </ItemGroup>
+
+  <!-- wwwroot is the client build output (npm run build); it is not tracked in git. -->
 </Project>

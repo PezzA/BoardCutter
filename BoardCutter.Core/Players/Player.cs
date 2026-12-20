@@ -1,4 +1,6 @@
-﻿using SpookilySharp;
+﻿using System.Text.Json.Serialization;
+
+using SpookilySharp;
 
 namespace BoardCutter.Core.Players;
 
@@ -15,6 +17,8 @@ public class Player
 
     public string Id { get; set; }
 
+    /// <summary>Current SignalR connection. Server-side only; never sent to clients.</summary>
+    [JsonIgnore]
     public string ConnectionId { get; set; } = String.Empty;
 
     public string Name { get; set; } = string.Empty;

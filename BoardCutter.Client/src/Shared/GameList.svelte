@@ -1,126 +1,84 @@
-﻿<script lang="ts">
+<script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import StatusBar from "./StatusBar.svelte";
   import GameCard from "./GameCard.svelte";
-  import {
-    createReactiveSignalRConnection,
-    type ConnectionStatus,
-  } from "./signalr.js";
+  import { createSignalRConnection, type ConnectionStatus } from "./signalr";
+  import type { GameInfo, LobbyGame } from "./games";
+  import { playPath, router } from "./router.svelte";
 
-  // Game list state
-  let games = $state<any[]>([]);
+  interface Props {
+    gameTypes: GameInfo[];
+  }
+
+  let { gameTypes }: Props = $props();
+
+  let games = $state<LobbyGame[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let connectionStatus = $state<ConnectionStatus>("disconnected");
 
-  // Create SignalR connection
-  const signalRConnection = createReactiveSignalRConnection({
-    hubUrl: "/gamelobbyhub",
-    withCredentials: true,
-    automaticReconnect: true,
-  });
+  let maxPlayersByTag = $derived(new Map(gameTypes.map((t) => [t.tag, t.maxPlayers])));
 
-  // Subscribe to status changes to update our reactive state
-  signalRConnection.onStatusChange((status) => {
+  const connection = createSignalRConnection({ hubUrl: "/gamelobbyhub", withCredentials: true, automaticReconnect: true });
+
+  connection.onStatusChange(async (status) => {
+    const reconnected = status === "connected" && connectionStatus === "reconnecting";
     connectionStatus = status;
+    // A reconnect is a new connection: rejoin the lobby group.
+    if (reconnected) await connection.invoke("JoinLobby");
   });
 
-  async function connectToGameLobbyHub(): Promise<void> {
+  connection.on("GameListUpdated", (gameList: LobbyGame[]) => {
+    games = gameList ?? [];
+    loading = false;
+  });
+
+  async function connect(): Promise<void> {
+    error = null;
     try {
-      // Set up event handlers before connecting
-      signalRConnection.on("GameListUpdated", (gameList: any[] | string) => {
-        console.log("Received game list update:", gameList);
-        // Handle both array (direct call) and string (broadcast) formats
-        if (typeof gameList === "string") {
-          try {
-            games = JSON.parse(gameList) || [];
-          } catch (err) {
-            console.error("Failed to parse game list:", err);
-            games = [];
-          }
-        } else {
-          games = gameList || [];
-        }
-        loading = false;
-      });
-
-      // Connect to the hub
-      await signalRConnection.connect();
-
-      // Join the GameLobby group to receive real-time updates
-      await signalRConnection.invoke("JoinLobby");
-      console.log("Joined GameLobby group for real-time updates");
-
-      await requestGameList();
+      await connection.connect();
+      await connection.invoke("JoinLobby"); // replies with GameListUpdated
     } catch (err) {
-      error = `Failed to connect to GameLobbyHub: ${err}`;
-      console.error("GameLobbyHub connection error:", err);
+      error = `Failed to connect to the lobby: ${err}`;
       loading = false;
     }
   }
 
-  async function requestGameList(): Promise<void> {
-    if (signalRConnection.connection && connectionStatus === "connected") {
-      try {
-        loading = true;
-        await signalRConnection.invoke("SendGameList");
-        console.log("Requested game list using SendGameList");
-      } catch (err) {
-        error = `Failed to request game list: ${err}`;
-        console.error("Failed to invoke SendGameList:", err);
-        loading = false;
-      }
-    }
-  }
-
-  async function refreshGameList(): Promise<void> {
-    error = null;
-    await requestGameList();
-  }
-
-  async function joinGame(gameId: string): Promise<void> {
-    if (signalRConnection.connection && connectionStatus === "connected") {
-      try {
-        await signalRConnection.invoke("JoinGame", gameId);
-        console.log("Joined game:", gameId);
-        // Navigate to game or handle join response
-      } catch (err) {
-        error = `Failed to join game: ${err}`;
-        console.error("Failed to join game:", err);
-      }
-    }
-  }
-
-  onMount(() => {
-    connectToGameLobbyHub();
-  });
-
-  onDestroy(() => {
-    signalRConnection.disconnect();
-    console.log("GameLobbyHub connection stopped");
-  });
+  onMount(connect);
+  onDestroy(() => connection.disconnect());
 </script>
 
 <div class="game-list-container">
   <StatusBar {connectionStatus} />
 
   <div class="header">
-    <h2>Game Lobby</h2>
+    <h2>Start a game</h2>
+  </div>
+
+  <div class="game-types">
+    {#each gameTypes as type (type.tag)}
+      <a class="game-type" href={playPath(type.tag)} onclick={router.link}>
+        <strong>{type.displayName}</strong>
+        <span class="players">
+          {type.minPlayers === type.maxPlayers ? type.maxPlayers : `${type.minPlayers}–${type.maxPlayers}`}
+          {type.maxPlayers === 1 ? "player" : "players"}
+        </span>
+        {#if type.description}<span class="description">{type.description}</span>{/if}
+      </a>
+    {:else}
+      <p class="no-games">No games are installed.</p>
+    {/each}
+  </div>
+
+  <div class="header">
+    <h2>Games in progress</h2>
   </div>
 
   {#if error}
     <div class="error-message">
       <strong>Error:</strong>
       {error}
-      <button
-        class="retry-button"
-        onclick={() => {
-          error = null;
-          connectToGameLobbyHub();
-        }}
-      >
-        Retry Connection
-      </button>
+      <button class="retry-button" onclick={connect}>Retry Connection</button>
     </div>
   {/if}
 
@@ -136,7 +94,7 @@
   {:else}
     <div class="games-grid">
       {#each games as game (game.id)}
-        <GameCard {game} {connectionStatus} onJoinGame={joinGame} />
+        <GameCard {game} maxPlayers={maxPlayersByTag.get(game.tag)} />
       {/each}
     </div>
   {/if}
@@ -218,5 +176,40 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 1rem;
+  }
+
+  .game-types {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+
+  .game-type {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+    color: #333;
+    text-decoration: none;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    transition: box-shadow 0.3s ease;
+  }
+
+  .game-type:hover {
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+  }
+
+  .game-type strong {
+    font-size: 1.2rem;
+  }
+
+  .game-type .players,
+  .game-type .description {
+    color: #666;
+    font-size: 0.9rem;
   }
 </style>

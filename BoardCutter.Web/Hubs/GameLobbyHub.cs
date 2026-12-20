@@ -1,83 +1,48 @@
 ﻿using Akka.Actor;
 using Akka.Hosting;
+
 using BoardCutter.Core.Actors;
-using BoardCutter.Core.Players;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BoardCutter.Web.Hubs
+namespace BoardCutter.Web.Hubs;
+
+/// <summary>
+/// The lobby: clients in the "GameLobby" group receive "GameListUpdated" whenever a game is
+/// created, changes or ends (pushed by GameManager). Game types come from GET /api/games;
+/// games are created and joined through GameHub.
+/// </summary>
+[Authorize]
+public class GameLobbyHub(IRequiredActor<GameManager> gameManager) : Hub
 {
-    [Authorize]
-    public class GameLobbyHub : Hub
+    private const string LobbyGroup = "GameLobby";
+    private readonly IActorRef _gameManager = gameManager.ActorRef;
+
+    /// <summary>Start receiving lobby updates; replies with the current list.</summary>
+    public async Task JoinLobby()
     {
-        private readonly IActorRef _gameManagerActor;
-        private readonly IPlayerService _playerService;
+        await Groups.AddToGroupAsync(Context.ConnectionId, LobbyGroup);
+        await SendGameList();
+    }
 
-        public GameLobbyHub(IRequiredActor<GameManager> gameManagerActor, IPlayerService playerService)
+    public Task LeaveLobby() => Groups.RemoveFromGroupAsync(Context.ConnectionId, LobbyGroup);
+
+    /// <summary>Send the current game list to the caller.</summary>
+    public async Task SendGameList()
+    {
+        try
         {
-            _gameManagerActor = gameManagerActor.ActorRef;
-            _playerService = playerService;
-        }
+            var reply = await _gameManager.Ask(new GameManagerMessages.GetGameList(), TimeSpan.FromSeconds(5));
 
-        public async Task JoinLobby()
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, "GameLobby");
-            
-            // Send current game list to the newly connected user
-            await SendGameList();
-        }
-
-        public async Task LeaveLobby()
-        {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, "GameLobby");
-        }
-
-        public async Task GetGameList()
-        {
-            await SendGameList();
-        }
-
-        public async Task CreateGame(string gameTag)
-        {
-            // Get player information from claims
-            var boardCutterId = Context.User?.FindFirst("BoardCutterId")?.Value;
-            var userName = Context.User?.Identity?.Name ?? $"Anonymous-{boardCutterId?[..8]}";
-
-            if (string.IsNullOrEmpty(boardCutterId))
+            if (reply is GameManagerNotifications.BaseGameNotification[] gameList)
             {
-                await Clients.Caller.SendAsync("Error", "Unable to identify user");
-                return;
-            }
-
-            var player = await _playerService.AddOrUpdatePlayer(userName, Context.ConnectionId, true);
-
-            // Request game creation from GameManager
-            _gameManagerActor.Tell(new GameManagerMessages.CreateGameRequest(player, gameTag));
-
-            // Game list will be updated automatically when GameCreated notification is received
-        }
-
-        public async Task SendGameList()
-        {
-            try
-            {
-                var gameListResponse = await _gameManagerActor.Ask(new GameManagerMessages.GetGameList(), TimeSpan.FromSeconds(5));
-                
-                if (gameListResponse is GameManagerNotifications.BaseGameNotification[] gameList)
-                {
-                    await Clients.Caller.SendAsync("GameListUpdated", gameList);
-                }
-            }
-            catch (Exception ex)
-            {
-                await Clients.Caller.SendAsync("Error", $"Failed to get game list: {ex.Message}");
+                await Clients.Caller.SendAsync("GameListUpdated", gameList);
             }
         }
-
-        public override async Task OnDisconnectedAsync(Exception? exception)
+        catch (Exception ex)
         {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, "GameLobby");
-            await base.OnDisconnectedAsync(exception);
+            await Clients.Caller.SendAsync("Error", $"Failed to get game list: {ex.Message}");
         }
     }
 }

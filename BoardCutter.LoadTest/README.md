@@ -4,7 +4,7 @@ A SignalR-based load testing client for the BoardCutter 2048 game server. This t
 
 ## Features
 
-- Connects to BoardCutter Twenty48Hub via SignalR
+- Connects to the generic game hub (`/gamehub`) via SignalR and plays 2048 (`Create("2048")`, then `Send(gameId, "move", { direction })`)
 - Spawns multiple concurrent game clients
 - Plays games with random moves
 - Tracks and reports performance statistics
@@ -16,7 +16,7 @@ A SignalR-based load testing client for the BoardCutter 2048 game server. This t
 ### Basic Usage
 
 ```bash
-# Run with defaults (1 client, 100 moves, localhost:5000)
+# Run with defaults (1 client, 100 moves, localhost:5152)
 dotnet run --project BoardCutter.LoadTest
 
 # Run with custom parameters
@@ -30,10 +30,10 @@ dotnet run --project BoardCutter.LoadTest -- <serverUrl> <concurrentClients> <mo
 dotnet run --project BoardCutter.LoadTest
 
 # 10 concurrent clients, 50 moves each
-dotnet run --project BoardCutter.LoadTest -- http://localhost:5000 10 50
+dotnet run --project BoardCutter.LoadTest -- http://localhost:5152 10 50
 
 # 100 concurrent clients, 200 moves each (stress test)
-dotnet run --project BoardCutter.LoadTest -- http://localhost:5000 100 200
+dotnet run --project BoardCutter.LoadTest -- http://localhost:5152 100 200
 
 # Test against production server
 dotnet run --project BoardCutter.LoadTest -- https://your-server.com 25 100
@@ -41,9 +41,9 @@ dotnet run --project BoardCutter.LoadTest -- https://your-server.com 25 100
 
 ## Parameters
 
-1. **serverUrl** (default: `http://localhost:5000`)
+1. **serverUrl** (default: `http://localhost:5152`)
    - Base URL of the BoardCutter server
-   - Do not include the hub path (`/twenty48hub`)
+   - Do not include the hub path (`/gamehub`)
 
 2. **concurrentClients** (default: `1`)
    - Number of simultaneous game clients to spawn
@@ -51,7 +51,7 @@ dotnet run --project BoardCutter.LoadTest -- https://your-server.com 25 100
 
 3. **movesPerGame** (default: `100`)
    - Number of moves each client will make
-   - Random directions (Up, Down, Left, Right)
+   - Random directions (up, down, left, right); a client stops early when its game ends
 
 ## Output
 
@@ -79,16 +79,14 @@ After all clients complete, you'll see:
 BoardCutter 2048 Load Test Client
 =================================
 
-Server URL: http://localhost:5000
+Server URL: http://localhost:5152
 Concurrent Clients: 10
 Moves per Game: 50
 
-[Client 0] Connecting to http://localhost:5000/twenty48hub
-[Client 1] Connecting to http://localhost:5000/twenty48hub
+[Client 0] Pre-auth request status: OK
+[Client 1] Pre-auth request status: OK
 ...
-[Client 0] Connected successfully
-[Client 0] Game created: abc-123-def
-[Client 0] Starting to play game abc-123-def
+[Client 0] Playing game abc-123-def
 ...
 [Client 0] Game over! Final score: 1024
 [Client 0] Completed 50 moves
@@ -131,11 +129,11 @@ No manual authentication setup is required - it's all handled automatically.
 **Connection refused errors:**
 - Ensure the server is running
 - Check the server URL is correct
-- Verify CORS settings allow connections
+- Make sure the URL is the backend (e.g. port 5152), not the Vite dev server
 
 **Authentication errors:**
 - Check that `BoardCutterCookieMiddleware` is configured
-- Verify the Twenty48Hub has proper authorization settings
+- The client fetches `/health` first to get the anonymous cookie that `/gamehub` requires
 
 **High error rates:**
 - Reduce concurrent clients

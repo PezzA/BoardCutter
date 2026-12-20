@@ -1,0 +1,14 @@
+<!--
+  Builds and tests every project in the repo without a hand-maintained list, so a new
+  BoardCutter.Games.X (and its .Tests project) is picked up just by existing:
+
+    dotnet build build.proj
+    dotnet test build.proj
+
+  BoardCutter.sln is kept for IDEs; adding a new project to it is optional.
+-->
+<Project Sdk="Microsoft.Build.Traversal/4.1.0">
+  <ItemGroup>
+    <ProjectReference Include="BoardCutter.*\*.csproj" />
+  </ItemGroup>
+</Project>

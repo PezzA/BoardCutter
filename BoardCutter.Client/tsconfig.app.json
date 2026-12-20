@@ -14,7 +14,16 @@
     "allowJs": true,
     "checkJs": true,
     "isolatedModules": true,
-    "moduleDetection": "force"
+    "moduleDetection": "force",
+    "paths": {
+      "$shared/*": ["./src/Shared/*"]
+    }
   },
-  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.js",
+    "src/**/*.svelte",
+    "../BoardCutter.Games.*/client/**/*.ts",
+    "../BoardCutter.Games.*/client/**/*.svelte"
+  ]
 }

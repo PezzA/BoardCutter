@@ -165,18 +165,3 @@ export function createSignalRConnection(options: SignalRConnectionOptions): Sign
     };
 }
 
-// Utility function to create a reactive store for Svelte
-export function createReactiveSignalRConnection(options: SignalRConnectionOptions) {
-    const baseConnection = createSignalRConnection(options);
-
-    return {
-        get connection() { return baseConnection.connection; },
-        get connectionStatus() { return baseConnection.connectionStatus; },
-        connect: baseConnection.connect,
-        disconnect: baseConnection.disconnect,
-        invoke: baseConnection.invoke,
-        on: baseConnection.on,
-        off: baseConnection.off,
-        onStatusChange: baseConnection.onStatusChange
-    };
-}
