@@ -4,161 +4,77 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BoardCutter is a .NET-based multiplayer game server built with .NET Aspire, ASP.NET Core, SignalR, Akka.NET actors, and a Svelte 5 frontend. It provides a framework for creating and hosting turn-based board games with real-time communication.
+BoardCutter is a multiplayer turn-based game server: ASP.NET Core (.NET 9) + SignalR + Akka.NET actors on the backend, Svelte 5 + Vite on the frontend, orchestrated in development by .NET Aspire. 2048 (`BoardCutter.Games.Twenty48`) is currently the only game implementation.
+
+## Commands
+
+```bash
+# Full stack (ASP.NET backend + Vite dev server) — recommended for development
+dotnet run --project BoardCutter.AppHost
+
+# Backend only (http://localhost:5152)
+dotnet run --project BoardCutter.Web
+
+# Build / test
+dotnet build
+dotnet test
+dotnet test BoardCutter.Games.Twenty48.Tests
+dotnet test --filter "FullyQualifiedName~ShuntTests"            # single class
+dotnet test --filter "FullyQualifiedName~ShuntTests.MethodName" # single test
+
+# Frontend (run from BoardCutter.Client/)
+npm run dev      # Vite on localhost:5173
+npm run build    # outputs to BoardCutter.Web/wwwroot/dist
+npm run check    # svelte-check + tsc type checking
+
+# Production-like local run: builds client, runs Web with the "testprod" launch profile (port 5252)
+test-prod.bat
+
+# SignalR load test against a running server (args: serverUrl clients movesPerGame)
+dotnet run --project BoardCutter.LoadTest -- http://localhost:5152 10 50
+```
+
+Tests use xUnit + Akka.TestKit (`TestKit`, `CreateTestProbe`). Shared test helpers (e.g. `TestDataSetup.GetTestPlayer`) live in `BoardCutter.Core.Tests`. Use `PredictableTilePlacer` instead of `RandomTilePlacer` for deterministic 2048 tests.
+
+CI (`azure-pipelines-1.yml`) builds the client with npm, then `dotnet publish`es and deploys to Azure Web App.
 
 ## Architecture
 
-### Core Components
+### Request / message flow
 
-**Aspire Orchestration (BoardCutter.AppHost)**
-- Entry point for development: runs both the ASP.NET backend and Vite dev server
-- Located in `BoardCutter.AppHost/AppHost.cs`
-- Manages service orchestration via .NET Aspire
+```
+Svelte component ──SignalR──▶ Hub ──Tell/Ask──▶ GameManager ──▶ game actor (child)
+                                                                     │
+Svelte component ◀──SignalR── HubClientWriter<THub> ◀──Tell──────────┘
+```
 
-**Backend (BoardCutter.Web)**
-- ASP.NET Core application serving SignalR hubs and static files
-- `Program.cs` configures authentication (Auth0 + anonymous cookie-based), CORS, Akka.NET actors, and SignalR
-- In development, `SvelteDevProxyMiddleware` proxies non-API requests to Vite dev server (localhost:5173)
-- In production, serves static files from `BoardCutter.Client/dist`
+- **Hubs** (`[Authorize]`) resolve the caller via `IPlayerService.AddOrUpdatePlayer(userName, connectionId)`, then message the `GameManager` (injected as `IRequiredActor<GameManager>`). Hubs do not call clients for game state; actors do.
+  - `Twenty48Hub` lives in the game project (`BoardCutter.Games.Twenty48`), mapped at `/twenty48hub`.
+  - `GameLobbyHub` lives in `BoardCutter.Web/Hubs`, mapped at `/gamelobbyhub`; clients join the `"GameLobby"` SignalR group.
+- **`GameManager`** (`BoardCutter.Core.Actors`) is constructed with a `Dictionary<string, Props>` mapping a game tag (e.g. `"2048"`) to that game's actor `Props`. On `CreateGameRequest` it spawns a child actor named `{tag}-{guid}` and sends it `CreateGameSpecificRequest`. It keeps a registry of game actors plus their `BaseGameNotification` details, and pushes `GameListUpdated` to the lobby group whenever a game reports `GameCreated` / `GameUpdated` / `GameEnded` (`GameEnded` gracefully stops the child).
+- **Game actors** (`ReceiveActor`) hold all game state. They report lifecycle back to the manager via `GameManagerNotifications.*` (to `Sender`/`Context.Parent`) and send client updates by telling a `HubClientWriter` actor `HubWriterMessages.*`.
+- **`HubClientWriter<THub>`** bridges actors to SignalR using `IHubContext<THub>`. `WriteClientObject` looks up the player's current connection ID via `IPlayerService` and JSON-serializes the payload with Newtonsoft; clients therefore receive a JSON *string* and parse it.
+- All actors are wired up in `BoardCutter.Web/Program.cs` inside `AddAkka("MyActorSystem", ...)`: one `HubClientWriter` per hub, the game-tag → `Props` dictionary, and the registered `GameManager`.
 
-**Actor System (BoardCutter.Core.Actors)**
-- Uses Akka.NET for game state management
-- `GameManager`: Central coordinator that creates/manages game instances and maintains game registry
-- `HubClientWriter<T>`: Actor that sends messages to SignalR clients (bridges actors and SignalR)
-- Messages flow: SignalR Hub → GameManager → Game-specific Actor → HubClientWriter → SignalR clients
+Message conventions: requests in `*Messages.cs`, lifecycle notifications in `*Notifications.cs`, both as nested records.
 
-**Game Implementation (BoardCutter.Games.Twenty48)**
-- Game-specific actors inherit from Akka.NET's `ReceiveActor`
-- `GameActor`: Implements 2048 game logic (grid state, moves, scoring, win/loss detection)
-- Each game type needs its own actor and SignalR hub
-- Game actors communicate with clients via `HubClientWriter` actor
+### Frontend hosting (Razor pages + Svelte entries)
 
-**Frontend (BoardCutter.Client)**
-- Svelte 5 application using Vite
-- `src/main.ts`: Routes to different game components based on URL path
-- SignalR connection handled in individual game components
-- Component structure: `src/Shared/` for common UI, `src/Twenty48/` for game-specific components
+There is no SPA router. Each page is a Razor Page in `BoardCutter.Web/Pages/` that sets `ViewData["SvelteEntry"]` and renders the `_SvelteApp` partial, which mounts into `<div id="app">`:
+- **Development:** loads `http://localhost:5173/src/entries/{entry}.ts` directly from Vite. YARP (`ReverseProxy` section in `appsettings.Development.json`) also proxies `/src`, `/@vite`, `/@fs`, `/node_modules` to Vite. (`SvelteDevProxyMiddleware` exists but is not registered.)
+- **Production:** loads `~/dist/assets/{entry}.js` from `BoardCutter.Web/wwwroot/dist` (Vite `build.outDir`).
 
-### Communication Flow
-
-1. Client connects to SignalR hub (e.g., `Twenty48Hub`)
-2. Hub methods forward messages to `GameManager` actor
-3. `GameManager` routes to appropriate game actor or creates new game instance
-4. Game actor processes logic and sends updates via `HubClientWriter`
-5. `HubClientWriter` sends JSON-serialized messages back to SignalR clients
+Entries are declared in `vite.config.ts` `rollupOptions.input` and live in `BoardCutter.Client/src/entries/` (`home`, `twenty48`). Components use the shared wrapper `src/Shared/signalr.ts` (`createSignalRConnection`), which queues `.on()` handlers registered before connect.
 
 ### Authentication
 
-- Dual authentication: Auth0 (registered users) and BoardCutter cookies (anonymous users)
-- `BoardCutterCookieMiddleware` manages anonymous user sessions
-- `IPlayerService` (in-memory) tracks player connections and maps to SignalR connection IDs
+Two schemes, both accepted by the default authorization policy: `Auth0` (registered users; requires `Auth0:Domain` and `Auth0:ClientId` config or startup throws) and `BoardCutter` (anonymous). `BoardCutterCookieMiddleware` issues a `BoardCutter` cookie with a GUID on any request; `BoardCutterAuthenticationHandler` turns it into an anonymous identity (`Anonymous-xxxxxxxx`, `BoardCutterId` claim). Non-browser clients (e.g. the load tester) must hit an HTTP endpoint such as `/health` first to obtain the cookie before connecting to a hub. `IPlayerService` is in-memory (`MemoryPlayerService`).
 
-## Development Commands
+### Adding a new game
 
-### Running the Application
+The `akka-scaffold` skill (`.claude/skills/akka-scaffold/`) automates this, with templates. Specialist subagents live in `.claude/agents/`: `backend-dev` for C#, actors and hubs, and `frontend-dev` for Svelte and the SignalR client.
 
-```bash
-# Run the entire application (backend + frontend) via Aspire
-dotnet run --project BoardCutter.AppHost
-
-# Frontend only (from BoardCutter.Client/)
-npm run dev
-
-# Backend only
-dotnet run --project BoardCutter.Web
-```
-
-The Aspire orchestrator is the recommended way to run the full stack in development.
-
-### Building
-
-```bash
-# Build entire solution
-dotnet build
-
-# Build frontend
-cd BoardCutter.Client
-npm run build
-
-# Build specific project
-dotnet build BoardCutter.Web
-```
-
-### Testing
-
-```bash
-# Run all tests
-dotnet test
-
-# Run specific test project
-dotnet test BoardCutter.Games.Twenty48.Tests
-
-# Run with coverage
-dotnet test /p:CollectCoverage=true
-```
-
-Tests use xUnit and Akka.TestKit for actor testing.
-
-### Frontend
-
-```bash
-# Type checking
-npm run check
-
-# Preview production build
-npm run preview
-```
-
-## Project Structure
-
-- `BoardCutter.AppHost/` - .NET Aspire orchestrator
-- `BoardCutter.Web/` - ASP.NET Core application (SignalR hubs, middleware, authentication)
-- `BoardCutter.Client/` - Svelte 5 frontend (TypeScript, Vite)
-- `BoardCutter.Core/` - Core domain types (Player, GameStatus, Point2D)
-- `BoardCutter.Core.Actors/` - Akka.NET actors and messages
-- `BoardCutter.Games.Twenty48/` - 2048 game implementation
-- `BoardCutter.Games.Twenty48.Tests/` - Game logic tests
-- `BoardCutter.ServiceDefaults/` - Shared Aspire configuration
-
-## Key Patterns
-
-**Adding a New Game**
-1. Create new project `BoardCutter.Games.[GameName]`
-2. Implement game-specific actor inheriting from `ReceiveActor`
-3. Create SignalR hub in `BoardCutter.Web/Hubs/`
-4. Register actor with `GameManager` in `Program.cs`
-5. Create `HubClientWriter<YourHub>` actor for client communication
-6. Add Svelte component in `BoardCutter.Client/src/[GameName]/`
-7. Update `main.ts` routing logic
-
-**Actor Message Pattern**
-- Messages defined in `*Messages.cs` files as records
-- Notifications for game state changes in `*Notifications.cs`
-- Actor receives messages via `Receive<TMessage>()` in constructor
-- Use `Tell()` for fire-and-forget, `Ask()` for request-response
-
-**SignalR Communication**
-- Hub methods receive player context from SignalR connection
-- Messages sent to actors include `Player` object
-- Responses go through `HubClientWriter` which serializes to JSON
-- Client-side uses `@microsoft/signalr` package
-
-## Technology Stack
-
-- .NET 9.0
-- ASP.NET Core (SignalR, Razor Pages)
-- .NET Aspire (orchestration)
-- Akka.NET 1.5.x (actor framework)
-- Svelte 5 (frontend)
-- TypeScript 5.8
-- Vite 6 (build tool)
-- xUnit (testing)
-- Auth0 (authentication)
-
-## Development Notes
-
-- CORS configured for `localhost:5173` in development
-- Cookie authentication allows anonymous gameplay without registration
-- SignalR connection IDs managed by `IPlayerService`
-- Actor system named "MyActorSystem" configured in `Program.cs`
-- Frontend proxied in dev mode, served as static files in production
+1. Create `BoardCutter.Games.[Name]` with a `ReceiveActor` that handles `GameManagerMessages.CreateGameSpecificRequest` and replies with `GameManagerNotifications.GameCreated` (plus `GameUpdated`/`GameEnded` to the parent as state changes).
+2. Add a hub (`[Authorize]`) that forwards to `GameManager`.
+3. In `Program.cs`: create a `HubClientWriter<YourHub>`, add a tag → `Props` entry to the `gameActors` dictionary, and `MapHub` the hub.
+4. Add a Svelte component, an entry in `src/entries/`, register it in `vite.config.ts` inputs, and add a Razor Page setting `ViewData["SvelteEntry"]`.

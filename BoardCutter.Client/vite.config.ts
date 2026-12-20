@@ -16,8 +16,7 @@ export default defineConfig({
         rollupOptions: {
             input: {
                 home: './src/entries/home.ts',
-                twenty48: './src/entries/twenty48.ts',
-                stratagems: './src/entries/stratagems.ts'
+                twenty48: './src/entries/twenty48.ts'
             },
             output: {
                 entryFileNames: 'assets/[name].js',
