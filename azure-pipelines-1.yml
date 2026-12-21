@@ -14,13 +14,7 @@ steps:
     useGlobalJson: true
     installationPath: $(Agent.ToolsDirectory)/dotnet
 
-# npm workspaces: one install at the repo root covers BoardCutter.Client and every game's client folder.
-# The build writes the client into BoardCutter.Web/wwwroot, which dotnet publish then includes.
-- script: npm ci && npm run build
-  displayName: 'Build Client App'
-
-# build.proj (Microsoft.Build.Traversal) finds every BoardCutter.* project, so new games and
-# their tests are built and run without editing this pipeline.
+# dotnet publish builds the client (npm ci + npm run build) via targets in BoardCutter.Web.csproj.
 - script: dotnet test build.proj --configuration $(buildConfiguration)
   displayName: 'Build and Test'
 

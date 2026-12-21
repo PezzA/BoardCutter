@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 BoardCutter is a multiplayer turn-based game server:
 - Backend: ASP.NET Core (.NET 10, SDK pinned in `global.json`), SignalR and Akka.NET actors.
-- Frontend: a Svelte 5 + Vite single-page app.
+- Frontend: a Svelte 5 + Vite 8 single-page app (Node 24+, pinned in `.nvmrc`).
 - Development orchestration: .NET Aspire.
 
 Games are **self-contained modules**. Each is a `BoardCutter.Games.X` project, with its UI in `BoardCutter.Games.X/client/`, and is discovered automatically. Adding a game must not require editing existing code. The plan and rationale are in `docs/plans/game-modules.md`.
@@ -30,7 +30,7 @@ dotnet test build.proj --filter "FullyQualifiedName~ShuntTests"   # single class
 # Frontend (npm workspaces: run from the repo root)
 npm install
 npm run check    # svelte-check + tsc (includes BoardCutter.Games.*/client)
-npm run build    # outputs to BoardCutter.Web/wwwroot (git-ignored)
+npm run build    # outputs to BoardCutter.Web/wwwroot (git-ignored); dotnet publish runs this itself
 
 # Production-like local run: builds the client, runs Web with the "testprod" profile (port 5252)
 test-prod.bat
@@ -49,7 +49,7 @@ Build settings are shared:
 - `Directory.Build.props` holds the target framework, nullable, implicit usings and the test packages for `*.Tests` projects.
 - `Directory.Packages.props` holds every NuGet version, using central package management, so `PackageReference`s have no `Version`.
 
-CI (`azure-pipelines-1.yml`) runs `npm ci && npm run build`, then `dotnet test build.proj`, then publishes `BoardCutter.Web` to an Azure Web App.
+CI (`azure-pipelines-1.yml`) runs `dotnet test build.proj`, then publishes `BoardCutter.Web` to an Azure Web App. That Azure deployment no longer exists and is being replaced.
 
 ## Architecture
 
@@ -95,8 +95,11 @@ Message conventions: requests go in `*Messages.cs` and lifecycle notifications i
 
 - `BoardCutter.Client` is a single-page app (`index.html` → `src/main.ts` → `App.svelte`). It has a tiny history router: `/` is the lobby and `/play/{tag}/{gameId?}` is a game. `src/pages/GamePage.svelte` hosts any game through a `GameSession` (`src/Shared/gameSession.svelte.ts`).
 - Game UIs are found with `import.meta.glob("BoardCutter.Games.*/client/index.ts")`. Each exports `{ tag, component }`, and the component receives `{ session, playerName, newGame }`. Shared client code is imported as `$shared/...`.
+- TypeScript is held at 6.x by an `overrides` entry in the root `package.json`. svelte-check's TypeScript 7 support is still experimental (it needs a separate content-mapper package), and without the override npm installs 7.x for svelte-check.
 - **Development:** open Vite (5173). It proxies `/gamehub`, `/gamelobbyhub`, `/api`, `/login`, `/logout`, `/callback` and `/health` to the backend at `BACKEND_URL` (Aspire sets this; otherwise it is `http://localhost:5152`).
 - **Production:** `npm run build` writes to `BoardCutter.Web/wwwroot`. ASP.NET serves it with `UseStaticFiles` and `MapFallbackToFile("index.html")`.
+  - `dotnet publish BoardCutter.Web` runs `npm ci` (if `node_modules` is missing) and `npm run build` first, skipping the build when no client file changed. Publishing therefore needs Node; opt out with `-p:SkipClientBuild=true`.
+  - `dotnet build`, `dotnet run` and `dotnet test` never run npm.
 - API (minimal endpoints in `Extensions/EndpointExtensions.cs`):
   - `GET /api/me` returns `{ name, isAnonymous }`;
   - `GET /api/games` lists the installed game types;

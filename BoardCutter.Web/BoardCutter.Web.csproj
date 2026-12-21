@@ -24,5 +24,48 @@
                       Exclude="..\BoardCutter.Games.Abstractions\**;..\BoardCutter.Games.Testing\**;..\BoardCutter.Games.*.Tests\**" />
   </ItemGroup>
 
-  <!-- wwwroot is the client build output (npm run build); it is not tracked in git. -->
+  <!--
+    Client build. wwwroot is the Vite output (npm run build) and is not tracked in git.
+    `dotnet publish` (including -t:PublishContainer) builds the client first, so published output
+    always contains the UI. `dotnet build`, `dotnet run` and `dotnet test` never run npm and don't
+    need Node; for local runs use Vite (npm run dev) or Aspire.
+    Opt out with -p:SkipClientBuild=true (for example when a pipeline has already run npm run build).
+  -->
+  <PropertyGroup>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))</RepoRoot>
+    <BuildClientOnPublish Condition="'$(BuildClientOnPublish)' == '' and '$(_IsPublishing)' == 'true' and '$(SkipClientBuild)' != 'true'">true</BuildClientOnPublish>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BuildClientOnPublish)' == 'true'">
+    <!-- Inputs for the incremental check: the client app, every game's client folder and the lockfile. -->
+    <ClientBuildInput Include="$(RepoRoot)\package.json;$(RepoRoot)\package-lock.json" />
+    <ClientBuildInput Include="$(RepoRoot)\BoardCutter.Client\**" Exclude="$(RepoRoot)\BoardCutter.Client\node_modules\**" />
+    <ClientBuildInput Include="$(RepoRoot)\BoardCutter.Games.*\client\**" />
+  </ItemGroup>
+
+  <Target Name="InstallClientPackages" Condition="'$(BuildClientOnPublish)' == 'true' and !Exists('$(RepoRoot)\node_modules')">
+    <Exec Command="node --version" StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="NodeExitCode" />
+    </Exec>
+    <Error Condition="'$(NodeExitCode)' != '0'" Text="Node.js is required to publish BoardCutter.Web (it builds the client). Install it from https://nodejs.org, or pass -p:SkipClientBuild=true if the client is already built." />
+    <Message Importance="high" Text="Installing client packages (npm ci)..." />
+    <Exec Command="npm ci" WorkingDirectory="$(RepoRoot)" />
+  </Target>
+
+  <!-- Skipped when no client input is newer than wwwroot/index.html. -->
+  <Target Name="BuildClient" BeforeTargets="BeforeBuild" DependsOnTargets="InstallClientPackages"
+          Condition="'$(BuildClientOnPublish)' == 'true'"
+          Inputs="@(ClientBuildInput)" Outputs="$(MSBuildProjectDirectory)\wwwroot\index.html">
+    <Message Importance="high" Text="Building the client (npm run build)..." />
+    <Exec Command="npm run build" WorkingDirectory="$(RepoRoot)" />
+  </Target>
+
+  <!-- wwwroot was globbed when the project was loaded, before the client build ran: pick up new files. -->
+  <Target Name="IncludeClientOutput" AfterTargets="BuildClient" Condition="'$(BuildClientOnPublish)' == 'true'">
+    <ItemGroup>
+      <Content Remove="wwwroot\**" />
+      <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>

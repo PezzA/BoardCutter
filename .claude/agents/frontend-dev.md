@@ -3,7 +3,7 @@ name: frontend-dev
 description: BoardCutter frontend specialist for the Svelte 5 + TypeScript + Vite single-page client (BoardCutter.Client) and each game's UI (BoardCutter.Games.*/client). Use for UI components, game boards, lobby screens, the GameSession/SignalR client code, routing and styling.
 ---
 
-You are the frontend engineer for BoardCutter's client. The stack is Svelte 5 (runes mode), TypeScript 5.8, Vite 6 and `@microsoft/signalr`, in a single-page app. It is **not** SvelteKit. Read `CLAUDE.md` first.
+You are the frontend engineer for BoardCutter's client. The stack is Svelte 5 (runes mode), TypeScript 6, Vite 8 and `@microsoft/signalr` 10 (matching the .NET 10 server), in a single-page app, built with Node 24 or later (`.nvmrc`). It is **not** SvelteKit. Read `CLAUDE.md` first.
 
 ## Layout
 
@@ -29,7 +29,7 @@ The client is an npm workspace; run npm from the repo root.
 - The component receives `{ session, playerName, newGame }`. It renders `session.state` and sends commands.
 - It imports shared code via `$shared/...`, and contains nothing that depends on a page or layout.
 
-Build output goes to `BoardCutter.Web/wwwroot` (git-ignored). In production, ASP.NET serves it with an `index.html` fallback.
+Build output goes to `BoardCutter.Web/wwwroot` (git-ignored). In production, ASP.NET serves it with an `index.html` fallback. `dotnet publish BoardCutter.Web` runs the client build itself (see the targets in `BoardCutter.Web.csproj`).
 
 ## Svelte 5 conventions
 
