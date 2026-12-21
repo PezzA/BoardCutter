@@ -5,9 +5,15 @@
   "workspaces": [
     "BoardCutter.Client"
   ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "npm run dev -w BoardCutter.Client",
     "build": "npm run build -w BoardCutter.Client",
     "check": "npm run check -w BoardCutter.Client"
+  },
+  "overrides": {
+    "typescript": "~6.0.3"
   }
 }
